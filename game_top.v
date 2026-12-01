@@ -145,7 +145,7 @@ localparam signed [23:0] X_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] X_MAX  = 24'sd359936;  // 1430-24 px
 localparam signed [23:0] Y_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
-localparam signed [13:0] DASH   = 14'sd2880;    // 11.25 px/frame
+localparam signed [27:0] DASH2 = 28'sd8294400;          // 2880²
 
 // friction ~0.94 (15/16 = 0.9375); snap to zero at very low speed
 function signed [23:0] fric;
@@ -157,11 +157,12 @@ function signed [23:0] fric;
 endfunction
 
 reg signed [13:0] dvx, dvy;
+wire signed [27:0] dmag2 = dvx*dvx + dvy*dvy;
 always @(posedge clk) begin
     if (tick) begin                                  // start again each tick with the latest tilt
         dvx <= 0;
         dvy <= 0;
-    end else if (dvx*dvx + dvy*dvy < DASH*DASH) begin
+    end else if (dmag2 < DASH2) begin
         dvx <= dvx + tilt_x;                         // one step along the tilt
         dvy <= dvy + tilt_y;
     end
