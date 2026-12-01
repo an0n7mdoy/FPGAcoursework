@@ -143,7 +143,7 @@ wire signed [10:0] acc_y = diag ? (acc_y_dg >>> 8) : acc_y_lin;
 //localparam signed [23:0] VMAX_D = 24'sd579;   // 3.2 * 181/256 per axis on diagonals
 localparam signed [23:0] X_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] X_MAX  = 24'sd359936;  // 1430-24 px
-localparam signed [23:0] Y_MIN  = 24'sd8704;    // 10+24 px
+localparam signed [23:0] Y_MIN  = 24'sd31744;   // 100+24 px
 localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
 localparam signed [27:0] DASH2  = 28'sd10240000;// 3200²
 
@@ -180,8 +180,25 @@ localparam signed [23:0] R_SQ = 24'sd2500; //50^2
 wire signed [23:0] d2  = dx*dx + dy*dy;
 wire hit = (d2 <= R_SQ);
 wire hit_any = hit || twohit;
+
+wire [10:0] ahead_x = blkpos_x + vel_x[18:8];   // centre next tick (wraps mod 2048, which is fine)
+wire [10:0] ahead_y = blkpos_y + vel_y[18:8];
+wire [10:0] probe_x = vel_x[23] ? ahead_x - 11'd25 : ahead_x + 11'd25;
+wire [10:0] probe_y = vel_y[23] ? ahead_y - 11'd25 : ahead_y + 11'd25;
+
+wire [1:0] t_mid, t_x, t_y;
+tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v());
+tile_map map_x   (.clk(clk), .px(probe_x),  .py(blkpos_y), .tile_type(t_x),   .in_map(), .u(), .v());
+tile_map map_y   (.clk(clk), .px(blkpos_x), .py(probe_y),  .tile_type(t_y),   .in_map(), .u(), .v());
+
+localparam [1:0] T_SPIKE = 2'd1, T_LAVA = 2'd2, T_PUDDLE = 2'd3;   // must match tile_map.v
+wire in_lava = (t_mid == T_LAVA);
+wire on_ice  = (t_mid == T_PUDDLE);
+wire wall_x  = (t_x == T_SPIKE);
+wire wall_y  = (t_y == T_SPIKE);
+
 always @(posedge clk) begin
-    if (!rst || btn[0]) begin
+    if (!rst || btn[0] || in_lava) begin
         pos_x <= player ? 24'sd330240 : 24'sd25600;   // 1290 / 100 px
         pos_y <= 24'sd102400;                         // 400 px
         vel_x <= 24'sd0;
@@ -199,7 +216,8 @@ always @(posedge clk) begin
 
         // ---- X axis ----
         
-        nvx = act_x ? (vel_x + acc_x) : fric(vel_x);
+        
+        nvx = on_ice ? vel_x : (act_x ? (vel_x + acc_x) : fric(vel_x));
         
         if (dash) nvx = dvx;
 
@@ -216,6 +234,7 @@ always @(posedge clk) begin
                 nvx = (nvx + (twovel_x <<< 3) - twovel_x) >>> 3;
             end
         end
+        if (wall_x && (nvx[23] == vel_x[23])) nvx = -(nvx >>> 1);
         npx = pos_x + nvx;
 
         if      (npx < X_MIN) begin npx = X_MIN; nvx = 24'sd0; end
@@ -223,7 +242,7 @@ always @(posedge clk) begin
 
         // ---- Y axis ----
         
-        nvy = act_y ? (vel_y + acc_y) : fric(vel_y);
+        nvy =  on_ice ? vel_y : (act_y ? (vel_y + acc_y) : fric(vel_y));
         
         if (dash) nvy = dvy;
         
@@ -240,6 +259,7 @@ always @(posedge clk) begin
                 nvy = (nvy + (twovel_y <<< 3) - twovel_y) >>> 3;
             end 
         end
+        if (wall_y && (nvy[23] == vel_y[23])) nvy = -(nvy >>> 1);
         npy = pos_y + nvy;
 
         
