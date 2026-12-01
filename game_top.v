@@ -155,6 +155,9 @@ function signed [23:0] fric;
     end
 endfunction
 
+reg dash;
+reg dash_prev;
+reg [5:0] dash_cd; 
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy, npx, npy;
 reg signed [23:0] fvx, fvy, vel_x, vel_y;
@@ -170,21 +173,35 @@ always @(posedge clk) begin
         pos_y <= 24'sd102400;                         // 400 px
         vel_x <= 24'sd0;
         vel_y <= 24'sd0;
+        dash_prev <= 0;  
+        dash_cd <= 0;
     end else if (tick) begin
+    
+        dash = btn[2] && !dash_prev && (dash_cd == 0);    // new press only
+        dash_prev <= btn[2];
+        if (dash)              dash_cd <= 6'd40;
+        else if (dash_cd != 0) dash_cd <= dash_cd - 1;
 
 //        vlim = diag ? VMAX_D : VMAX;
 
         // ---- X axis ----
-        fvx = nvx;
+        
         nvx = act_x ? (vel_x + acc_x) : fric(vel_x);
         
+        if (dash) nvx = nvx <<< 2;
+
+        fvx = nvx;
 //        if      (nvx >  vlim) nvx =  vlim;
 //        else if (nvx < -vlim) nvx = -vlim;
-        if (hit_any && ((dx >= 0 && nvx > twovel_x) || (dx <= 0 && nvx < twovel_x))) begin 
-            // bounciness e = 0.5: v₁′ = [ (1 - e)·v₁ + (1 + e)·v₂ ] / 2 = (v_me + 3·v_them)/4 
-           // nvx = (nvx + twovel_x + (twovel_x <<< 1)) >>> 2;       
-            //fully elastic
-            nvx = (nvx + (twovel_x <<< 3) - twovel_x) >>> 3;
+        if (hit_any && ((dx > 0 && nvx > twovel_x) || (dx < 0 && nvx < twovel_x))) begin 
+            if (dash_cd > 6'd0) begin
+                nvx = 0;
+            end else begin
+                // bounciness e = 0.5: v₁′ = [ (1 - e)·v₁ + (1 + e)·v₂ ] / 2 = (v_me + 3·v_them)/4 
+               // nvx = (nvx + twovel_x + (twovel_x <<< 1)) >>> 2;       
+  
+                nvx = (nvx + (twovel_x <<< 3) - twovel_x) >>> 3;
+            end
         end
         npx = pos_x + nvx;
 
@@ -192,19 +209,27 @@ always @(posedge clk) begin
         else if (npx > X_MAX) begin npx = X_MAX; nvx = 24'sd0; end
 
         // ---- Y axis ----
-        fvy = nvy;
+        
         nvy = act_y ? (vel_y + acc_y) : fric(vel_y);
         
+        if (dash) nvy = nvy <<< 2;
+        
+        fvy = nvy;
 //        if      (nvy >  vlim) nvy =  vlim;
 //        else if (nvy < -vlim) nvy = -vlim;
-        if (hit_any && ((dy >= 0 && nvy > twovel_y) || (dy <= 0 && nvy < twovel_y))) begin 
-            // bounciness e = 0.5: v₁′ = [ (1 - e)·v₁ + (1 + e)·v₂ ] / 2 = (v_me + 3·v_them)/4 
-            //nvy = (nvy + twovel_y + (twovel_y <<< 1)) >>> 2;
-            //fully elastic
-            nvy = (nvy + (twovel_y <<< 3) - twovel_y) >>> 3;
+        if (hit_any && ((dy > 0 && nvy > twovel_y) || (dy < 0 && nvy < twovel_y))) begin 
+            if (dash_cd > 6'd0) begin
+                nvy = 0;
+            end else begin
+                // bounciness e = 0.5: v₁′ = [ (1 - e)·v₁ + (1 + e)·v₂ ] / 2 = (v_me + 3·v_them)/4 
+                //nvy = (nvy + twovel_y + (twovel_y <<< 1)) >>> 2;
+            
+                nvy = (nvy + (twovel_y <<< 3) - twovel_y) >>> 3;
+            end 
         end
         npy = pos_y + nvy;
 
+        
         if      (npy < Y_MIN) begin npy = Y_MIN; nvy = 24'sd0; end
         else if (npy > Y_MAX) begin npy = Y_MAX; nvy = 24'sd0; end
 
