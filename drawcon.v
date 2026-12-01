@@ -16,16 +16,6 @@ module drawcon #(
     input  [10:0] curr_y
 );
 
-// ---------------- background ----------------
-reg [3:0] bg_r, bg_g, bg_b;
-always @* begin
-    if ((curr_x < 11'd10) || (curr_x > 11'd1430) ||
-        (curr_y < 11'd10) || (curr_y > 11'd890))
-        {bg_r, bg_g, bg_b} = 12'hFFF;
-    else
-        {bg_r, bg_g, bg_b} = 12'h000;
-end
-
 // ---------------- sprite addressing ----------------
 // Sprite is 48x48, centred on the marble position.
 // The BRAM has 1 clock of latency, so we look up the NEXT pixel (curr_x + 1)
@@ -65,6 +55,73 @@ marble marble_inst (
     .clkb (pixclk), .addrb(two_addr), .doutb(two_pix)
 );
 
+// ---------------- arena tiles ----------------
+// Same trick as the marbles: look up the NEXT pixel (nx, curr_y). The ROMs
+// answer one clock later, and tile_map's tile_type / in_map are registered,
+// so all of them line up with curr_x on the following clock.
+localparam [1:0] FLOOR  = 2'd0,             // must match tile_map.v
+                 SPIKE  = 2'd1,
+                 LAVA   = 2'd2,
+                 PUDDLE = 2'd3;
+
+wire [1:0] tile_type;                       // 1 clock late (registered in tile_map)
+wire       in_map;                          // 1 clock late
+wire [6:0] u, v;                            // position inside the tile, this clock
+
+tile_map tile_map_inst (
+    .clk      (pixclk),
+    .px       (nx),
+    .py       (curr_y),
+    .tile_type(tile_type),
+    .in_map   (in_map),
+    .u        (u),
+    .v        (v)
+);
+
+// ---- lava frame counter: advance every LAVA_N screen refreshes ----
+// vga.v holds curr_y at 0 during vertical blanking, so curr_y falling back
+// to 0 happens once per frame, right after the last visible line.
+localparam [4:0] LAVA_N = 5'd12;            // 60 Hz / 12 = 5 frame changes a second
+
+reg [10:0] prev_y;
+reg [4:0]  refresh_cnt = 5'd0;
+reg [1:0]  lava_f      = 2'd0;
+wire       frame_start = (prev_y != 11'd0) && (curr_y == 11'd0);
+
+always @(posedge pixclk) begin
+    prev_y <= curr_y;
+    if (frame_start) begin
+        if (refresh_cnt == LAVA_N - 1) begin
+            refresh_cnt <= 5'd0;
+            lava_f      <= lava_f + 2'd1;   // wraps 3 -> 0 by itself
+        end else
+            refresh_cnt <= refresh_cnt + 5'd1;
+    end
+end
+
+// ---- ROM addresses (multiplies by constants done as shifts + adds) ----
+// x80 = <<6 + <<4
+wire [8:0]  lava_v    = {2'd0, v} + ({7'd0, lava_f} << 6) + ({7'd0, lava_f} << 4); // v + 80*f
+wire [12:0] tile_addr = ({6'd0, v} << 6) + ({6'd0, v} << 4) + {6'd0, u};           // v*80 + u
+wire [14:0] lava_addr = ({6'd0, lava_v} << 6) + ({6'd0, lava_v} << 4) + {8'd0, u}; // (v+80f)*80 + u
+
+// ---- tile ROMs (Block Memory Generator, single-port ROM, 12 bit, latency 1) ----
+wire [11:0] floor_pix, lava_pix, pud_pix, spike_pix;
+
+floor_rom  floor_inst  (.clka(pixclk), .addra(tile_addr), .douta(floor_pix));
+lava_rom   lava_inst   (.clka(pixclk), .addra(lava_addr), .douta(lava_pix));
+puddle_rom puddle_inst (.clka(pixclk), .addra(tile_addr), .douta(pud_pix));
+spike_rom  spike_inst  (.clka(pixclk), .addra(tile_addr), .douta(spike_pix));
+
+// ---- layering: base (floor or lava), then overlay (puddle or spike), 000 = see-through ----
+wire [11:0] base_rgb = (tile_type == LAVA)   ? lava_pix  : floor_pix;
+wire [11:0] over_rgb = (tile_type == PUDDLE) ? pud_pix   :
+                       (tile_type == SPIKE)  ? spike_pix : 12'h000;
+wire [11:0] tile_rgb = (over_rgb != 12'h000) ? over_rgb  : base_rgb;
+
+// outside the arena (the 100 px information bar): black for now
+wire [11:0] bg_rgb   = in_map ? tile_rgb : 12'h000;
+
 // Opponent tint: blue channel -> red, red channel -> green and blue
 wire [3:0] two_r = two_pix[3:0];     // old blue becomes red
 wire [3:0] two_g = two_pix[11:8];    // old red becomes green
@@ -77,11 +134,11 @@ wire two_opaque = two_in_q && (two_pix != KEY);
 
 reg [11:0] out_rgb;
 
-// priority chain. My marble is drawn on top, then the opponent, then the background.
+// priority chain. My marble is drawn on top, then the opponent, then the arena.
 always @* begin
     if      (my_opaque)  out_rgb = my_pix;
     else if (two_opaque) out_rgb = two_red;
-    else                 out_rgb = {bg_r, bg_g, bg_b};
+    else                 out_rgb = bg_rgb;
 end
 
 assign {draw_r, draw_g, draw_b} = out_rgb;
