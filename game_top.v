@@ -145,7 +145,7 @@ localparam signed [23:0] X_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] X_MAX  = 24'sd359936;  // 1430-24 px
 localparam signed [23:0] Y_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
-localparam signed [27:0] DASH2 = 28'sd8294400;          // 2880²
+localparam signed [27:0] DASH2  = 28'sd10240000;// 3200²
 
 // friction ~0.94 (15/16 = 0.9375); snap to zero at very low speed
 function signed [23:0] fric;
