@@ -119,8 +119,22 @@ wire [11:0] over_rgb = (tile_type == PUDDLE) ? pud_pix   :
                        (tile_type == SPIKE)  ? spike_pix : 12'h000;
 wire [11:0] tile_rgb = (over_rgb != 12'h000) ? over_rgb  : base_rgb;
 
-// outside the arena (the 100 px information bar): black for now
+// outside the arena: black (the information bar is drawn separately below)
 wire [11:0] bg_rgb   = in_map ? tile_rgb : 12'h000;
+
+// ---------------- information bar (top 100 px) ----------------
+// Fed the next pixel like everything else; its colour output is registered,
+// so it lines up with curr_x. in_bar uses curr_y, which is the same for the
+// current and the next pixel.
+wire [11:0] bar_rgb;
+wire        in_bar = (curr_y < 11'd100);
+
+info_bar info_bar_inst (
+    .clk(pixclk),
+    .x  (nx),
+    .y  (curr_y),
+    .rgb(bar_rgb)
+);
 
 // Opponent tint: blue channel -> red, red channel -> green and blue
 wire [3:0] two_r = two_pix[3:0];     // old blue becomes red
@@ -134,9 +148,11 @@ wire two_opaque = two_in_q && (two_pix != KEY);
 
 reg [11:0] out_rgb;
 
-// priority chain. My marble is drawn on top, then the opponent, then the arena.
+// priority chain. The info bar is always on top (marbles never cover it),
+// then my marble, then the opponent, then the arena.
 always @* begin
-    if      (my_opaque)  out_rgb = my_pix;
+    if      (in_bar)     out_rgb = bar_rgb;
+    else if (my_opaque)  out_rgb = my_pix;
     else if (two_opaque) out_rgb = two_red;
     else                 out_rgb = bg_rgb;
 end
