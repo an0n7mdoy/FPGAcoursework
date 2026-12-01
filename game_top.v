@@ -145,6 +145,7 @@ localparam signed [23:0] X_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] X_MAX  = 24'sd359936;  // 1430-24 px
 localparam signed [23:0] Y_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
+localparam signed [13:0] DASH   = 14'sd2880;    // 11.25 px/frame
 
 // friction ~0.94 (15/16 = 0.9375); snap to zero at very low speed
 function signed [23:0] fric;
@@ -154,6 +155,17 @@ function signed [23:0] fric;
         else                             fric = v - (v >>> 6);
     end
 endfunction
+
+reg signed [13:0] dvx, dvy;
+always @(posedge clk) begin
+    if (tick) begin                                  // start again each tick with the latest tilt
+        dvx <= 0;
+        dvy <= 0;
+    end else if (dvx*dvx + dvy*dvy < DASH*DASH) begin
+        dvx <= dvx + tilt_x;                         // one step along the tilt
+        dvy <= dvy + tilt_y;
+    end
+end
 
 reg dash;
 reg dash_prev;
@@ -177,7 +189,7 @@ always @(posedge clk) begin
         dash_cd <= 0;
     end else if (tick) begin
     
-        dash = btn[2] && !dash_prev && (dash_cd == 0);    // new press only
+        dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // new press only
         dash_prev <= btn[2];
         if (dash)              dash_cd <= 6'd40;
         else if (dash_cd != 0) dash_cd <= dash_cd - 1;
@@ -188,7 +200,7 @@ always @(posedge clk) begin
         
         nvx = act_x ? (vel_x + acc_x) : fric(vel_x);
         
-        if (dash) nvx = nvx <<< 2;
+        if (dash) nvx = dvx;
 
         fvx = nvx;
 //        if      (nvx >  vlim) nvx =  vlim;
@@ -212,7 +224,7 @@ always @(posedge clk) begin
         
         nvy = act_y ? (vel_y + acc_y) : fric(vel_y);
         
-        if (dash) nvy = nvy <<< 2;
+        if (dash) nvy = dvy;
         
         fvy = nvy;
 //        if      (nvy >  vlim) nvy =  vlim;
