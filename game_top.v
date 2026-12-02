@@ -185,22 +185,26 @@ wire [10:0] ahead_x = blkpos_x + vel_x[18:8];   // centre next tick (wraps mod 2
 wire [10:0] ahead_y = blkpos_y + vel_y[18:8];
 wire [10:0] probe_x = vel_x[23] ? ahead_x - 11'd25 : ahead_x + 11'd25;
 wire [10:0] probe_y = vel_y[23] ? ahead_y - 11'd25 : ahead_y + 11'd25;
+wire [10:0] dprobe_x = vel_x[23] ? ahead_x - 11'd18 : ahead_x + 11'd18;
+wire [10:0] dprobe_y = vel_y[23] ? ahead_y - 11'd18 : ahead_y + 11'd18;
 
-wire [1:0] t_mid, t_x, t_y;
+wire [1:0] t_mid, t_x, t_y, t_dg;
 tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v());
 tile_map map_x   (.clk(clk), .px(probe_x),  .py(blkpos_y), .tile_type(t_x),   .in_map(), .u(), .v());
 tile_map map_y   (.clk(clk), .px(blkpos_x), .py(probe_y),  .tile_type(t_y),   .in_map(), .u(), .v());
+tile_map map_dg  (.clk(clk), .px(dprobe_x), .py(dprobe_y),  .tile_type(t_dg),   .in_map(), .u(), .v());
 
 localparam [1:0] T_SPIKE = 2'd1, T_LAVA = 2'd2, T_PUDDLE = 2'd3;   // must match tile_map.v
 wire in_lava = (t_mid == T_LAVA);
 wire on_ice  = (t_mid == T_PUDDLE);
-wire wall_x  = (t_x == T_SPIKE);
-wire wall_y  = (t_y == T_SPIKE);
+wire wall_x  = (t_x   == T_SPIKE);
+wire wall_y  = (t_y   == T_SPIKE);
+wire wall_dg = (t_dg  == T_SPIKE);
 
 always @(posedge clk) begin
     if (!rst || btn[0] || in_lava) begin
-        pos_x <= player ? 24'sd330240 : 24'sd25600;   // 1290 / 100 px
-        pos_y <= 24'sd102400;                         // 400 px
+        pos_x <= player ? 24'sd314880 : 24'sd51200;   // 1230 / 200 px
+        pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
         vel_y <= 24'sd0;
         dash_prev <= 0;  
@@ -235,10 +239,9 @@ always @(posedge clk) begin
             end
         end
         if (wall_x && (nvx[23] == vel_x[23])) nvx = -(nvx >>> 1);
-        npx = pos_x + nvx;
+       
 
-        if      (npx < X_MIN) begin npx = X_MIN; nvx = 24'sd0; end
-        else if (npx > X_MAX) begin npx = X_MAX; nvx = 24'sd0; end
+       
 
         // ---- Y axis ----
         
@@ -260,12 +263,21 @@ always @(posedge clk) begin
             end 
         end
         if (wall_y && (nvy[23] == vel_y[23])) nvy = -(nvy >>> 1);
-        npy = pos_y + nvy;
-
         
+        if (wall_dg && (nvy[23] == vel_y[23]) && (nvx[23] == vel_x[23])) begin
+            nvy = -(nvy >>> 1);
+            nvx = -(nvx >>> 1);
+        end
+        
+        npx = pos_x + nvx;
+        if      (npx < X_MIN) begin npx = X_MIN; nvx = 24'sd0; end
+        else if (npx > X_MAX) begin npx = X_MAX; nvx = 24'sd0; end
+        npy = pos_y + nvy;
         if      (npy < Y_MIN) begin npy = Y_MIN; nvy = 24'sd0; end
         else if (npy > Y_MAX) begin npy = Y_MAX; nvy = 24'sd0; end
 
+       
+        
         fvel_x <= fvx; fvel_y <= fvy;
         vel_x  <= nvx; vel_y  <= nvy;
         pos_x  <= npx; pos_y  <= npy;

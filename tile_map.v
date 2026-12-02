@@ -25,16 +25,16 @@ module tile_map (
     // '#' = spike wall, '.' = floor, 'L' = lava, 'W' = puddle
     function [COLS*8-1:0] get_row(input integer r);
         case (r)
-            0: get_row = "LLLLLLLLLLLLLLLLLL";
-            1: get_row = "L....#..##..#....L";
+            0: get_row = "L....LLLLLLLL....L";
+            1: get_row = "L.#..#..##..#....L";
             2: get_row = "L#..............#L";
-            3: get_row = "L#..............#L";
-            4: get_row = "L.......WW.......L";
-            5: get_row = "L.......WW.......L";
-            6: get_row = "L#..............#L";
-            7: get_row = "L#..............#L";
-            8: get_row = "L....#..##..#....L";
-            9: get_row = "LLLLLLLLLLLLLLLLLL";
+            3: get_row = "L.#........##....L";
+            4: get_row = "L..........WW....L";
+            5: get_row = "L................L";
+            6: get_row = "L##......#W#....#L";
+            7: get_row = "L#........#.....#L";
+            8: get_row = "L##..#..##..#....L";
+            9: get_row = "L....LLLLLLLL....L";
             default: get_row = "..................";
         endcase
     endfunction
