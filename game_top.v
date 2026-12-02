@@ -24,11 +24,17 @@ module game_top #(
     input player,
     input [4:0] btn,
     input twohit,
+    input twodash,
+    input [1:0] twolives,
+    input [2:0] twoscore,
     input [10:0] twopos_x, twopos_y,
     input signed [23:0] twovel_x, twovel_y,
     output [10:0] blkpos_x, blkpos_y,
     output reg signed [23:0] fvel_x, fvel_y,
     output reg blkhit,
+    output reg blkdash,
+    output reg [1:0] blklives,
+    output reg [2:0] blkscore,
     output [3:0] pix_r,
     output [3:0] pix_g,
     output [3:0] pix_b,
@@ -41,6 +47,8 @@ module game_top #(
     output ACL_CSN
     );
 
+reg [1:0] lives = 3;
+reg [2:0] score = 0;
 //internal wires
 wire [3:0] draw_r;
 wire [3:0] draw_g;
@@ -170,7 +178,15 @@ end
 
 reg dash;
 reg dash_prev;
-reg [5:0] dash_cd; 
+reg [7:0] dash_cd; 
+
+wire dashing = (dash_cd > 8'd140);
+reg [5:0] inv_cd;
+reg [6:0] round_cd;                                  // pause between rounds, in ticks
+reg        armed;                                     // round_over must clear before the next round can end
+wire round_over = (lives == 0) || (twolives == 0);
+wire new_round  = tick && (round_cd == 7'd1);         // last tick of the pause
+
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy, npx, npy;
 reg signed [23:0] fvx, fvy, vel_x, vel_y;
@@ -201,21 +217,47 @@ wire wall_x  = (t_x   == T_SPIKE);
 wire wall_y  = (t_y   == T_SPIKE);
 wire wall_dg = (t_dg  == T_SPIKE);
 
+
 always @(posedge clk) begin
-    if (!rst || btn[0] || in_lava) begin
+    if (!rst) begin
+        score <= 0; lives <= 2'd3; round_cd <= 0; armed <= 0;
+    end else begin
+        if (tick) begin
+            if (round_cd != 0) begin
+                round_cd <= round_cd - 1;
+                blkhit   <= 0;                        // don't let the frozen hit/dash leak into the next round
+                blkdash  <= 0;
+            end
+            else if (round_over && armed) begin
+                round_cd <= 7'd120;                   // 2 s pause, marbles frozen
+                armed    <= 0;
+                if (lives != 0) score <= score + 1;   // they ran out and I didn't; both at 0 = draw
+            end else if (!round_over) armed <= 1;
+            blklives <= lives;                        // moved out of the physics branch, which is frozen during the pause
+            blkscore <= score;
+        end
+        if (new_round)                   lives <= 2'd3;
+        else if (in_lava && inv_cd == 0) lives <= 0;
+    end
+    if (!rst || btn[0] || in_lava || new_round) begin
         pos_x <= player ? 24'sd314880 : 24'sd51200;   // 1230 / 200 px
         pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
         vel_y <= 24'sd0;
         dash_prev <= 0;  
         dash_cd <= 0;
-    end else if (tick) begin
+        inv_cd <= 0;
+    end else if (tick && round_cd == 0) begin
     
         dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // new press only
         dash_prev <= btn[2];
-        if (dash)              dash_cd <= 6'd40;
+        if (dash)              dash_cd <= 8'd180;
         else if (dash_cd != 0) dash_cd <= dash_cd - 1;
 
+        if (!dashing && twodash && hit_any && inv_cd == 0) begin
+            lives  <= lives - 1;
+            inv_cd <= 6'd60;                             // 1 s
+        end else if (inv_cd != 0) inv_cd <= inv_cd - 1;
 //        vlim = diag ? VMAX_D : VMAX;
 
         // ---- X axis ----
@@ -229,7 +271,7 @@ always @(posedge clk) begin
 //        if      (nvx >  vlim) nvx =  vlim;
 //        else if (nvx < -vlim) nvx = -vlim;
         if (hit_any && ((dx > 0 && nvx > twovel_x) || (dx < 0 && nvx < twovel_x))) begin 
-            if (dash_cd > 6'd0) begin
+            if (dashing & ~twodash) begin
                 nvx = 0;
             end else begin
                 // bounciness e = 0.5: v₁′ = [ (1 - e)·v₁ + (1 + e)·v₂ ] / 2 = (v_me + 3·v_them)/4 
@@ -253,7 +295,7 @@ always @(posedge clk) begin
 //        if      (nvy >  vlim) nvy =  vlim;
 //        else if (nvy < -vlim) nvy = -vlim;
         if (hit_any && ((dy > 0 && nvy > twovel_y) || (dy < 0 && nvy < twovel_y))) begin 
-            if (dash_cd > 6'd0) begin
+            if (dashing & ~twodash) begin
                 nvy = 0;
             end else begin
                 // bounciness e = 0.5: v₁′ = [ (1 - e)·v₁ + (1 + e)·v₂ ] / 2 = (v_me + 3·v_them)/4 
@@ -282,6 +324,7 @@ always @(posedge clk) begin
         vel_x  <= nvx; vel_y  <= nvy;
         pos_x  <= npx; pos_y  <= npy;
         blkhit <= hit;
+        blkdash <= dashing; 
     end
 end
 

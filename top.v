@@ -42,6 +42,12 @@ module top (
     wire signed [23:0] blkvel_x, blkvel_y;
     reg twohit;
     wire blkhit;
+    reg twodash;
+    wire blkdash;
+    reg [1:0] twolives = 2'd3;    
+    wire [1:0] blklives;
+    reg [2:0] twoscore;
+    wire [2:0] blkscore;
     // Hold the PHY in reset until the clocks are stable, then 1 ms more.
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
@@ -73,7 +79,8 @@ module top (
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
-        .payload ({297'd0, blkhit, blkvel_x, blkvel_y, blkpos}),           // 298 0s, [69:46] velx, [45:22] vely, [21:0] pos
+        // 294 0s, [76:74] score, [73:72] lives, [71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
+        .payload ({291'd0, blkscore, blklives, blkdash, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -98,6 +105,9 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
+                twoscore   <= rx_payload[76:74];
+                twolives   <= rx_payload[73:72];
+                twodash    <= rx_payload[71];
                 twohit     <= rx_payload[70];
                 twovel_x   <= rx_payload[69:46];
                 twovel_y   <= rx_payload[45:22];
@@ -116,6 +126,10 @@ module top (
         .player(player),
         .btn(bt2),
         .blkhit(blkhit),
+        .twodash(twodash),
+        .blkdash(blkdash),
+        .blklives(blklives),
+        .blkscore(blkscore),
         .twopos_x(twopos[21:11]),
         .twopos_y(twopos[10:0]),
         .twovel_x(twovel_x),
@@ -128,6 +142,8 @@ module top (
         .fvel_x(blkvel_x),
         .fvel_y(blkvel_y),
         .twohit(twohit),
+        .twolives(twolives),
+        .twoscore(twoscore),
         .hsync(hsync), .vsync(vsync),
         .ACL_MISO(ACL_MISO),
         .ACL_MOSI(ACL_MOSI),
