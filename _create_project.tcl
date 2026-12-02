@@ -77,10 +77,10 @@ proc make_rom {name depth coe} {
     ] [get_ips $name]
 }
 
-make_rom floor_rom  6400  [file join $root FLOOR.coe]
-make_rom lava_rom   25600 [file join $root LAVA.coe]
-make_rom puddle_rom 6400  [file join $root PUDDLE.coe]
-make_rom spike_rom  6400  [file join $root SPIKE.coe]
+make_rom floor_rom  6400   [file join $root FLOOR.coe]
+make_rom lava_rom 128000 [file join $root LAVA.coe]    ;# 80 x 1600 = 20 frames of 80 x 80
+make_rom ice_rom 6400   [file join $root ICE.coe]
+make_rom wall_rom  6400   [file join $root WALL.coe]
 
 # Marble sprite: dual-port ROM (both marbles read it), ports clka/addra/douta + clkb/addrb/doutb
 create_ip -name blk_mem_gen -vendor xilinx.com -library ip -module_name marble
