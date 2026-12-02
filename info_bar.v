@@ -42,24 +42,16 @@ module info_bar (
     // SH = 2 -> 32 px tall characters, SH = 1 -> 16 px tall.
     wire title_on, shadow_on, ids_on, score_on, best_on, p1_on, p2_on, lives1_on, lives2_on;
 
-    bar_text #(.X0(32),   .Y0(16), .SH(2), .LEN(12), .STR("MARBLE CLASH"))
-        t_title  (.x(x), .y(y), .on(title_on));
-    bar_text #(.X0(36),   .Y0(20), .SH(2), .LEN(12), .STR("MARBLE CLASH"))
-        t_shadow (.x(x), .y(y), .on(shadow_on));     // same text, 4 px down-right
-    bar_text #(.X0(32),   .Y0(66), .SH(1), .LEN(26), .STR("U5682707 U5758580 U5621825"))
-        t_ids    (.x(x), .y(y), .on(ids_on));
-    bar_text #(.X0(912),  .Y0(18), .SH(2), .LEN(3),  .STR("0:0"))
-        t_score  (.x(x), .y(y), .on(score_on));
-    bar_text #(.X0(888),  .Y0(66), .SH(1), .LEN(9),  .STR("BEST OF 5"))
-        t_best   (.x(x), .y(y), .on(best_on));
-    bar_text #(.X0(560),  .Y0(18), .SH(2), .LEN(2),  .STR("P1"))
-        t_p1     (.x(x), .y(y), .on(p1_on));
-    bar_text #(.X0(1296), .Y0(18), .SH(2), .LEN(2),  .STR("P2"))
-        t_p2     (.x(x), .y(y), .on(p2_on));
-    bar_text #(.X0(664),  .Y0(66), .SH(1), .LEN(5),  .STR("LIVES"))
-        t_lives1 (.x(x), .y(y), .on(lives1_on));
-    bar_text #(.X0(1176), .Y0(66), .SH(1), .LEN(5),  .STR("LIVES"))
-        t_lives2 (.x(x), .y(y), .on(lives2_on));
+    // One line of text each: top-left corner, size, number of characters, the text
+    bar_text #(.X0(32),   .Y0(16), .SH(2), .LEN(12)) t_title  (.str("MARBLE CLASH"),               .x(x), .y(y), .on(title_on));
+    bar_text #(.X0(36),   .Y0(20), .SH(2), .LEN(12)) t_shadow (.str("MARBLE CLASH"),               .x(x), .y(y), .on(shadow_on)); // 4 px down-right
+    bar_text #(.X0(32),   .Y0(66), .SH(1), .LEN(26)) t_ids    (.str("U5682707 U5758580 U5621825"), .x(x), .y(y), .on(ids_on));
+    bar_text #(.X0(912),  .Y0(18), .SH(2), .LEN(3))  t_score  (.str("0:0"),                        .x(x), .y(y), .on(score_on));
+    bar_text #(.X0(888),  .Y0(66), .SH(1), .LEN(9))  t_best   (.str("BEST OF 5"),                  .x(x), .y(y), .on(best_on));
+    bar_text #(.X0(560),  .Y0(18), .SH(2), .LEN(2))  t_p1     (.str("P1"),                         .x(x), .y(y), .on(p1_on));
+    bar_text #(.X0(1296), .Y0(18), .SH(2), .LEN(2))  t_p2     (.str("P2"),                         .x(x), .y(y), .on(p2_on));
+    bar_text #(.X0(664),  .Y0(66), .SH(1), .LEN(5))  t_lives1 (.str("LIVES"),                      .x(x), .y(y), .on(lives1_on));
+    bar_text #(.X0(1176), .Y0(66), .SH(1), .LEN(5))  t_lives2 (.str("LIVES"),                      .x(x), .y(y), .on(lives2_on));
 
     // ---------- Hearts (32 x 32 each) ----------
     wire [5:0] h_on, h_hi;
@@ -102,12 +94,12 @@ module bar_text #(
     parameter X0  = 0,                 // top-left corner on screen
     parameter Y0  = 0,
     parameter SH  = 1,                 // scale = 2^SH
-    parameter LEN = 1,                 // number of characters
-    parameter [LEN*8-1:0] STR = " "    // the text
+    parameter LEN = 1                  // number of characters
 )(
-    input  [10:0] x,
-    input  [10:0] y,
-    output        on
+    input  [LEN*8-1:0] str,            // the text (a constant string)
+    input  [10:0]      x,
+    input  [10:0]      y,
+    output             on
 );
     localparam CELL = 8 << SH;         // character cell size in screen pixels
 
@@ -120,17 +112,13 @@ module bar_text #(
     wire [10:0] cx  = rx >> SH;        // font column (low 3 bits)
     wire [10:0] cy  = ry >> SH;        // font row    (low 3 bits)
 
-    wire [7:0] ch   = STR[(LEN-1-idx)*8 +: 8];   // first character is in the top bits
-    wire [7:0] bits = glyph(ch, cy[2:0]);
+    // Which character: the first character is in the top bits of str
+    wire [7:0] ch = str[(LEN-1-idx)*8 +: 8];
 
-    assign on = inside && bits[~cx[2:0]];         // ~col = 7 - col: bit 7 is the left pixel
-
-    // One row of a character: 5 pixels wide, placed in columns 1-5 of the 8-wide cell.
-    // Row 7 is always blank (gap between lines).
-    function [7:0] glyph(input [7:0] c, input [2:0] r);
-        reg [34:0] g;                              // 7 rows x 5 pixels, top row first
-        begin
-            case (c)
+    // Font: 7 rows x 5 pixels for the character, top row first
+    reg [34:0] g;
+    always @* begin
+        case (ch)
             "0" : g = {5'b01110, 5'b10001, 5'b10011, 5'b10101, 5'b11001, 5'b10001, 5'b01110};
             "1" : g = {5'b00100, 5'b01100, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b01110};
             "2" : g = {5'b01110, 5'b10001, 5'b00001, 5'b00010, 5'b00100, 5'b01000, 5'b11111};
@@ -155,20 +143,27 @@ module bar_text #(
             "T" : g = {5'b11111, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b00100};
             "V" : g = {5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b01010, 5'b00100};
             "U" : g = {5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b01110};
-            default: g = 35'd0;                    // space and anything not drawn
-            endcase
-            case (r)
-            3'd0: glyph = {1'b0, g[34:30], 2'b00};
-            3'd1: glyph = {1'b0, g[29:25], 2'b00};
-            3'd2: glyph = {1'b0, g[24:20], 2'b00};
-            3'd3: glyph = {1'b0, g[19:15], 2'b00};
-            3'd4: glyph = {1'b0, g[14:10], 2'b00};
-            3'd5: glyph = {1'b0, g[9:5],   2'b00};
-            3'd6: glyph = {1'b0, g[4:0],   2'b00};
-            default: glyph = 8'd0;
-            endcase
-        end
-    endfunction
+            default: g = 35'd0;        // space and anything not drawn
+        endcase
+    end
+
+    // One row of the character, placed in columns 1-5 of the 8-wide cell.
+    // Row 7 is always blank (gap between lines).
+    reg [7:0] bits;
+    always @* begin
+        case (cy[2:0])
+            3'd0: bits = {1'b0, g[34:30], 2'b00};
+            3'd1: bits = {1'b0, g[29:25], 2'b00};
+            3'd2: bits = {1'b0, g[24:20], 2'b00};
+            3'd3: bits = {1'b0, g[19:15], 2'b00};
+            3'd4: bits = {1'b0, g[14:10], 2'b00};
+            3'd5: bits = {1'b0, g[9:5],   2'b00};
+            3'd6: bits = {1'b0, g[4:0],   2'b00};
+            default: bits = 8'd0;
+        endcase
+    end
+
+    assign on = inside && bits[3'd7 - cx[2:0]];   // bit 7 is the left pixel
 endmodule
 
 
@@ -205,6 +200,6 @@ module bar_heart #(
         endcase
     end
 
-    assign on    = inside && line[~col];
+    assign on    = inside && line[3'd7 - col];
     assign shine = inside && (row == 3'd1) && (col == 3'd1);
 endmodule

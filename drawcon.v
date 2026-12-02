@@ -81,7 +81,7 @@ tile_map tile_map_inst (
 // ---- lava frame counter: advance every LAVA_N screen refreshes ----
 // vga.v holds curr_y at 0 during vertical blanking, so curr_y falling back
 // to 0 happens once per frame, right after the last visible line.
-localparam [4:0] LAVA_N = 5'd12;            // 60 Hz / 12 = 5 frame changes a second
+localparam [4:0] LAVA_N = 5'd30;            // 60 Hz / 12 = 5 frame changes a second
 
 reg [10:0] prev_y;
 reg [4:0]  refresh_cnt = 5'd0;
