@@ -81,11 +81,12 @@ tile_map tile_map_inst (
 // ---- lava frame counter: advance every LAVA_N screen refreshes ----
 // vga.v holds curr_y at 0 during vertical blanking, so curr_y falling back
 // to 0 happens once per frame, right after the last visible line.
-localparam [4:0] LAVA_N = 5'd30;            // 60 Hz / 12 = 5 frame changes a second
+localparam [4:0] LAVA_FRAMES = 5'd20;       // frames stacked in LAVA.coe (80 x 1600)
+localparam [4:0] LAVA_N      = 5'd30;       // refreshes per frame: 60 Hz / 30 = 2 frames a second
 
 reg [10:0] prev_y;
 reg [4:0]  refresh_cnt = 5'd0;
-reg [1:0]  lava_f      = 2'd0;
+reg [4:0]  lava_f      = 5'd0;              // current frame, 0 .. LAVA_FRAMES-1
 wire       frame_start = (prev_y != 11'd0) && (curr_y == 11'd0);
 
 always @(posedge pixclk) begin
@@ -93,7 +94,8 @@ always @(posedge pixclk) begin
     if (frame_start) begin
         if (refresh_cnt == LAVA_N - 1) begin
             refresh_cnt <= 5'd0;
-            lava_f      <= lava_f + 2'd1;   // wraps 3 -> 0 by itself
+            // 20 is not a power of 2, so wrap 19 -> 0 by hand
+            lava_f      <= (lava_f == LAVA_FRAMES - 1) ? 5'd0 : lava_f + 5'd1;
         end else
             refresh_cnt <= refresh_cnt + 5'd1;
     end
@@ -101,17 +103,17 @@ end
 
 // ---- ROM addresses (multiplies by constants done as shifts + adds) ----
 // x80 = <<6 + <<4
-wire [8:0]  lava_v    = {2'd0, v} + ({7'd0, lava_f} << 6) + ({7'd0, lava_f} << 4); // v + 80*f
-wire [12:0] tile_addr = ({6'd0, v} << 6) + ({6'd0, v} << 4) + {6'd0, u};           // v*80 + u
-wire [14:0] lava_addr = ({6'd0, lava_v} << 6) + ({6'd0, lava_v} << 4) + {8'd0, u}; // (v+80f)*80 + u
+wire [10:0] lava_v    = {4'd0, v} + ({6'd0, lava_f} << 6) + ({6'd0, lava_f} << 4);  // v + 80*f      (0..1599)
+wire [12:0] tile_addr = ({6'd0, v} << 6) + ({6'd0, v} << 4) + {6'd0, u};            // v*80 + u      (0..6399)
+wire [16:0] lava_addr = ({6'd0, lava_v} << 6) + ({6'd0, lava_v} << 4) + {10'd0, u}; // (v+80f)*80+u  (0..127999)
 
 // ---- tile ROMs (Block Memory Generator, single-port ROM, 12 bit, latency 1) ----
 wire [11:0] floor_pix, lava_pix, pud_pix, spike_pix;
 
 floor_rom  floor_inst  (.clka(pixclk), .addra(tile_addr), .douta(floor_pix));
 lava_rom   lava_inst   (.clka(pixclk), .addra(lava_addr), .douta(lava_pix));
-puddle_rom puddle_inst (.clka(pixclk), .addra(tile_addr), .douta(pud_pix));
-spike_rom  spike_inst  (.clka(pixclk), .addra(tile_addr), .douta(spike_pix));
+ice_rom ice_inst (.clka(pixclk), .addra(tile_addr), .douta(pud_pix));
+wall_rom  wall_inst  (.clka(pixclk), .addra(tile_addr), .douta(spike_pix));
 
 // ---- layering: base (floor or lava), then overlay (puddle or spike), 000 = see-through ----
 wire [11:0] base_rgb = (tile_type == LAVA)   ? lava_pix  : floor_pix;
