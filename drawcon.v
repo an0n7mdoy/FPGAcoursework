@@ -177,10 +177,10 @@ always @(posedge pixclk) begin
     stat_s2 <= stat_s1;
 end
 
-wire [1:0] my_lives_p  = stat_s2[9:8];
-wire [2:0] my_score_p  = stat_s2[7:5];
-wire [1:0] two_lives_p = stat_s2[4:3];
-wire [2:0] two_score_p = stat_s2[2:0];
+wire [1:0] my_lives_p  = stat_s2[25:24];
+wire [2:0] my_score_p  = stat_s2[23:21];
+wire [1:0] two_lives_p = stat_s2[20:19];
+wire [2:0] two_score_p = stat_s2[18:16];
 wire [7:0] my_cd_p  = stat_s2[15:8];
 wire [7:0] two_cd_p = stat_s2[7:0];
 
