@@ -42,8 +42,8 @@ module top (
     wire signed [23:0] blkvel_x, blkvel_y;
     reg twohit;
     wire blkhit;
-    reg twodash;
-    wire blkdash;
+    reg [7:0] twodash_cd;
+    wire [7:0] blkdash_cd;
     reg [1:0] twolives = 2'd3;    
     wire [1:0] blklives;
     reg [2:0] twoscore;
@@ -79,8 +79,8 @@ module top (
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
-        // 294 0s, [76:74] score, [73:72] lives, [71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({291'd0, blkscore, blklives, blkdash, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        // 284 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
+        .payload ({284'd0, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -105,9 +105,9 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
-                twoscore   <= rx_payload[76:74];
-                twolives   <= rx_payload[73:72];
-                twodash    <= rx_payload[71];
+                twoscore   <= rx_payload[83:81];
+                twolives   <= rx_payload[80:79];
+                twodash_cd <= rx_payload[78:71];
                 twohit     <= rx_payload[70];
                 twovel_x   <= rx_payload[69:46];
                 twovel_y   <= rx_payload[45:22];
@@ -126,8 +126,8 @@ module top (
         .player(player),
         .btn(bt2),
         .blkhit(blkhit),
-        .twodash(twodash),
-        .blkdash(blkdash),
+        .twodash_cd(twodash_cd),
+        .blkdash_cd(blkdash_cd),
         .blklives(blklives),
         .blkscore(blkscore),
         .twopos_x(twopos[21:11]),
