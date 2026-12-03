@@ -24,17 +24,17 @@ module game_top #(
     input player,
     input [4:0] btn,
     input twohit,
-    input twodash,
     input [1:0] twolives,
     input [2:0] twoscore,
+    input [7:0] twodash_cd,
     input [10:0] twopos_x, twopos_y,
     input signed [23:0] twovel_x, twovel_y,
     output [10:0] blkpos_x, blkpos_y,
     output reg signed [23:0] fvel_x, fvel_y,
     output reg blkhit,
-    output reg blkdash,
     output reg [1:0] blklives,
     output reg [2:0] blkscore,
+    output reg [7:0] blkdash_cd,
     output [3:0] pix_r,
     output [3:0] pix_g,
     output [3:0] pix_b,
@@ -181,6 +181,7 @@ reg dash_prev;
 reg [7:0] dash_cd; 
 
 wire dashing = (dash_cd > 8'd140);
+wire twodash = (twodash_cd > 8'd140);
 reg [5:0] inv_cd;
 reg [6:0] round_cd;                                  // pause between rounds, in ticks
 reg        armed;                                     // round_over must clear before the next round can end
@@ -226,7 +227,7 @@ always @(posedge clk) begin
             if (round_cd != 0) begin
                 round_cd <= round_cd - 1;
                 blkhit   <= 0;                        // don't let the frozen hit/dash leak into the next round
-                blkdash  <= 0;
+                blkdash_cd  <= 0;
             end
             else if (round_over && armed) begin
                 round_cd <= 7'd120;                   // 2 s pause, marbles frozen
@@ -312,11 +313,11 @@ always @(posedge clk) begin
         end
         
         npx = pos_x + nvx;
-        if      (npx < X_MIN) begin npx = X_MIN; nvx = 24'sd0; end
-        else if (npx > X_MAX) begin npx = X_MAX; nvx = 24'sd0; end
+        if      (npx < X_MIN) begin npx = X_MIN; nvx = -(nvx >>> 1); end
+        else if (npx > X_MAX) begin npx = X_MAX; nvx = -(nvx >>> 1); end
         npy = pos_y + nvy;
-        if      (npy < Y_MIN) begin npy = Y_MIN; nvy = 24'sd0; end
-        else if (npy > Y_MAX) begin npy = Y_MAX; nvy = 24'sd0; end
+        if      (npy < Y_MIN) begin npy = Y_MIN; nvy = -(nvy >>> 1); end
+        else if (npy > Y_MAX) begin npy = Y_MAX; nvy = -(nvy >>> 1); end
 
        
         
@@ -324,7 +325,7 @@ always @(posedge clk) begin
         vel_x  <= nvx; vel_y  <= nvy;
         pos_x  <= npx; pos_y  <= npy;
         blkhit <= hit;
-        blkdash <= dashing; 
+        blkdash_cd <= dash_cd; 
     end
 end
 
@@ -347,7 +348,9 @@ drawcon drawcon_inst(
     .my_lives(blklives),
     .my_score(blkscore),
     .two_lives(twolives),
-    .two_score(twoscore)
+    .two_score(twoscore),
+    .my_dash_cd(dash_cd),
+    .two_dash_cd(twodash_cd)
 );
 vga vga_inst(
     .clk(pixclk),

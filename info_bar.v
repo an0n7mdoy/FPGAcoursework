@@ -24,7 +24,11 @@ module info_bar (
     input      [1:0]  p2_lives,   // 0..3 hearts lit on the right
     input      [2:0]  p1_score,   // shown as one digit
     input      [2:0]  p2_score,
-    output reg [11:0] rgb         // colour, 1 clock late
+    // dashes:
+    input [7:0] p1_dash_cd,
+    input [7:0] p2_dash_cd,
+    output reg [11:0] rgb,         // colour, 1 clock late
+    input player
 );
 
     // ---------- Colours (12-bit RGB) ----------
@@ -36,11 +40,13 @@ module info_bar (
                       ID_COL   = 12'hA9C,   // lavender IDs
                       SCORE    = 12'hFFF,   // white score
                       SUB      = 12'h87A,   // muted small labels
-                      P1_COL   = 12'h4AF,   // blue (P1)
-                      P2_COL   = 12'hF55,   // red  (P2)
+                      MY_COL   = 12'h4AF,   // blue: this board's player
+                      OPP_COL  = 12'hF55,   // red:  the opponent
                       HEART    = 12'hE24,   // heart body
                       HEART_HI = 12'hFDD,   // heart shine
-                      HEART_LOST = 12'h435; // lost life: dark heart
+                      HEART_LOST = 12'h435, // lost life: dark heart
+                      DASH_FULL  = 12'hFFF, // dash bar: charged part (white)
+                      DASH_EMPTY = 12'h102; // dash bar: still recharging (dark)
 
     // ---------- Text ----------
     // SH = scale shift: each font pixel is 2^SH screen pixels.
@@ -81,6 +87,30 @@ module info_bar (
                            (p1_lives >= 2'd2),     // h1
                            (p1_lives >= 2'd1) };   // h0: P1 outer
 
+    // DASH CD BARS:
+    reg [5:0] p1_fill, p2_fill;
+    always @(posedge clk) begin
+        p1_fill <= 6'd60 - p1_dash_cd / 8'd3;
+        p2_fill <= 6'd60 - p2_dash_cd / 8'd3;
+    end
+
+    // Box including the outline, and the 60 x 7 inside of it
+    wire d1_box = (x >= 11'd559)  && (x <= 11'd620)  && (y >= 11'd68) && (y <= 11'd76);
+    wire d2_box = (x >= 11'd1295) && (x <= 11'd1356) && (y >= 11'd68) && (y <= 11'd76);
+    wire d1_in  = (x >= 11'd560)  && (x <= 11'd619)  && (y >= 11'd69) && (y <= 11'd75);
+    wire d2_in  = (x >= 11'd1296) && (x <= 11'd1355) && (y >= 11'd69) && (y <= 11'd75);
+
+    // Distance from the player's own end of the bar (0..59 inside it).
+    // P1 fills from its left end, P2 from its right end: towards the centre.
+    wire [10:0] d1_pos = x - 11'd560;
+    wire [10:0] d2_pos = 11'd1355 - x;
+    wire d1_white = d1_in && (d1_pos < {5'd0, p1_fill});
+    wire d2_white = d2_in && (d2_pos < {5'd0, p2_fill});
+
+    wire [11:0] p1_col = player ? OPP_COL : MY_COL;
+    wire [11:0] p2_col = player ? MY_COL  : OPP_COL;
+
+
     // ---------- Lines ----------
     wire accent_on = (y >= 11'd96);
     wire div_on    = (x >= 11'd478) && (x < 11'd480) && (y >= 11'd16) && (y < 11'd84);
@@ -94,11 +124,15 @@ module info_bar (
         else if (ids_on)                 rgb <= ID_COL;
         else if (score_on)               rgb <= SCORE;
         else if (best_on)                rgb <= SUB;
-        else if (p1_on)                  rgb <= P1_COL;
-        else if (p2_on)                  rgb <= P2_COL;
+        else if (p1_on)                  rgb <= p1_col;
+        else if (p2_on)                  rgb <= p2_col;
         else if (|(h_hi & h_alive))      rgb <= HEART_HI;
         else if (|(h_on & h_alive))      rgb <= HEART;
         else if (|h_on)                  rgb <= HEART_LOST;
+        else if (d1_white | d2_white)    rgb <= DASH_FULL;
+        else if (d1_in | d2_in)          rgb <= DASH_EMPTY;
+        else if (d1_box)                 rgb <= p1_col;      // outline in the player's colour
+        else if (d2_box)                 rgb <= p2_col;
         else if (lives1_on | lives2_on)  rgb <= SUB;
         else                             rgb <= BG;
     end
@@ -140,13 +174,13 @@ module bar_text #(
     always @* begin
         case (ch)
             "0" : g = {5'b01110, 5'b10001, 5'b10011, 5'b10101, 5'b11001, 5'b10001, 5'b01110};
-            "1" : g = {5'b00100, 5'b01100, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b01110};
-            "2" : g = {5'b01110, 5'b10001, 5'b00001, 5'b00010, 5'b00100, 5'b01000, 5'b11111};
-            "3" : g = {5'b11111, 5'b00010, 5'b00100, 5'b00010, 5'b00001, 5'b10001, 5'b01110};
-            "4" : g = {5'b00010, 5'b00110, 5'b01010, 5'b10010, 5'b11111, 5'b00010, 5'b00010};
+            "1" : g = {5'b00100, 5'b01100, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b11111};
+            "2" : g = {5'b01110, 5'b10001, 5'b00001, 5'b00110, 5'b01000, 5'b10000, 5'b11111};
+            "3" : g = {5'b01110, 5'b10001, 5'b00001, 5'b00110, 5'b00001, 5'b10001, 5'b01110};
+            "4" : g = {5'b00011, 5'b00101, 5'b01001, 5'b10001, 5'b11111, 5'b00001, 5'b00001};
             "5" : g = {5'b11111, 5'b10000, 5'b11110, 5'b00001, 5'b00001, 5'b10001, 5'b01110};
             "6" : g = {5'b00110, 5'b01000, 5'b10000, 5'b11110, 5'b10001, 5'b10001, 5'b01110};
-            "7" : g = {5'b11111, 5'b00001, 5'b00010, 5'b00100, 5'b01000, 5'b01000, 5'b01000};
+            "7" : g = {5'b11111, 5'b10001, 5'b00001, 5'b00010, 5'b00100, 5'b00100, 5'b00100};
             "8" : g = {5'b01110, 5'b10001, 5'b10001, 5'b01110, 5'b10001, 5'b10001, 5'b01110};
             "9" : g = {5'b01110, 5'b10001, 5'b10001, 5'b01111, 5'b00001, 5'b00010, 5'b01100};
             ":" : g = {5'b00000, 5'b01100, 5'b01100, 5'b00000, 5'b01100, 5'b01100, 5'b00000};
