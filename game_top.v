@@ -201,8 +201,9 @@ wire [10:0] ahead_x = blkpos_x + vel_x[18:8];   // centre next tick (wraps mod 2
 wire [10:0] ahead_y = blkpos_y + vel_y[18:8];
 wire [10:0] probe_x = vel_x[23] ? ahead_x - 11'd25 : ahead_x + 11'd25;
 wire [10:0] probe_y = vel_y[23] ? ahead_y - 11'd25 : ahead_y + 11'd25;
-wire [10:0] dprobe_x = vel_x[23] ? ahead_x - 11'd18 : ahead_x + 11'd18;
-wire [10:0] dprobe_y = vel_y[23] ? ahead_y - 11'd18 : ahead_y + 11'd18;
+wire [10:0] dprobe_x =  ahead_x - 11'd18;
+wire [10:0] dprobe_y = ahead_y - 11'd18;
+
 
 wire [1:0] t_mid, t_x, t_y, t_dg;
 tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v());

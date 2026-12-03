@@ -55,8 +55,18 @@ wire [10:0] my_tu  = {{4{my_w[13]}},  my_w[13:7]}  - blkpos_x;
 wire [10:0] my_tv  = {{4{my_w[6]}},   my_w[6:0]}   - blkpos_y;
 wire [10:0] two_tu = {{4{two_w[13]}}, two_w[13:7]} - twopos_x;
 wire [10:0] two_tv = {{4{two_w[6]}},  two_w[6:0]}  - twopos_y;
-wire my_chk  = my_tu[4]  ^ my_tv[4];
-wire two_chk = two_tu[4] ^ two_tv[4];
+// wobble: triangle wave 0..7..0 every 64 surface px, bends the square edges
+function [10:0] wob;
+    input [10:0] t;
+    wob = t[5] ? {8'd0, ~t[4:2]} : {8'd0, t[4:2]};
+endfunction
+
+wire [10:0] my_bu  = my_tu  + wob(my_tv);
+wire [10:0] my_bv  = my_tv  + wob(my_tu);
+wire [10:0] two_bu = two_tu + wob(two_tv);
+wire [10:0] two_bv = two_tv + wob(two_tu);
+wire my_chk  = my_bu[4]  ^ my_bv[4];
+wire two_chk = two_bu[4] ^ two_bv[4];
 
 // delay the inside-the-box flags by one clock, to match the ROM's one-clock delay
 reg my_in_q, two_in_q;
@@ -158,15 +168,13 @@ info_bar info_bar_inst (
 );
 
 // Opponent tint: blue channel -> red, red channel -> green and blue
-wire [3:0] two_r = two_pix[3:0];     // old blue becomes red
-wire [3:0] two_g = two_pix[11:8];    // old red becomes green
-wire [3:0] two_b = two_pix[11:8];    // old red becomes blue
-wire [11:0] two_red = {two_r, two_g, two_b};
+wire [11:0] my_blue = {my_pix[3:0],   my_pix[3:0],   my_pix[11:8]};    // {B, B, R}
+wire [11:0] two_red = {two_pix[11:8], two_pix[3:0],  two_pix[3:0]};    // {R, B, B}
 
 // marble pixel counts only if we're inside its box and the pixel isn't the transparent colour
 wire my_opaque  = my_in_q  && (my_pix  != KEY);
 wire two_opaque = two_in_q && (two_pix != KEY);
-wire [11:0] my_roll  = my_chk  ? my_pix  : ((my_pix  >> 1) & 12'h777);   // darken alternate squares
+wire [11:0] my_roll  = my_chk  ? my_blue  : ((my_blue  >> 1) & 12'h777);   // darken alternate squares
 wire [11:0] two_roll = two_chk ? two_red : ((two_red >> 1) & 12'h777);
 reg [11:0] out_rgb;
 
