@@ -1,13 +1,16 @@
 `timescale 1ns / 1ps
 
 module tile_map (
-    input  wire        clk,
-    input  wire [10:0] px,        // current pixel x (0..1439)
-    input  wire [10:0] py,        // current pixel y (0..899)
+    input          clk,
+    input   [10:0] px,        // current pixel x (0..1439)
+    input   [10:0] py,        // current pixel y (0..899)
+    //input [3:0] row,
+    //input [4:0] col,
+    //input changing,
     output reg  [1:0]  tile_type, // see localparams below (1 clock late)
     output reg         in_map,    // 1 if pixel lies inside the tile area (1 clock late)
-    output wire [6:0]  u,         // x inside the tile (0..79), same clock
-    output wire [6:0]  v          // y inside the tile (0..79), same clock
+    output  [6:0]  u,         // x inside the tile (0..79), same clock
+    output  [6:0]  v          // y inside the tile (0..79), same clock
 );
 
     // Tile encodings
@@ -22,45 +25,22 @@ module tile_map (
     localparam Y_OFFSET = 100;
 
     // ---------- Map definition ----------
-    // '#' = spike wall, '.' = floor, 'L' = lava, 'W' = puddle
-    function [COLS*8-1:0] get_row(input integer r);
-        case (r)
-            0: get_row = "L....LLLLLLLL....L";
-            1: get_row = "L.#..#..##..#....L";
-            2: get_row = "L#..............#L";
-            3: get_row = "L.#........##....L";
-            4: get_row = "L..........WW....L";
-            5: get_row = "L................L";
-            6: get_row = "L##......#W#....#L";
-            7: get_row = "L#........#.....#L";
-            8: get_row = "L##..#..##..#....L";
-            9: get_row = "L....LLLLLLLL....L";
-            default: get_row = "..................";
-        endcase
-    endfunction
-
-    function [1:0] decode(input [7:0] c);
-        case (c)
-            "#":     decode = SPIKE;
-            "L":     decode = LAVA;
-            "W":     decode = PUDDLE;
-            default: decode = FLOOR;
-        endcase
-    endfunction
-
-    // ---------- Build the ROM ----------
-    reg [1:0] tiles [0:ROWS*COLS-1];
-    integer r, c;
-    reg [COLS*8-1:0] row;
-
-    initial begin
-        for (r = 0; r < ROWS; r = r + 1) begin
-            row = get_row(r);
-            for (c = 0; c < COLS; c = c + 1)
-                tiles[r*COLS + c] = decode(row[(COLS-1-c)*8 +: 8]);
-        end
-    end
-
+    reg [359:0] map = {
+        36'h802AAA802,   //[359:324] 9  L....LLLLLLLL....L
+        36'h801050416,   //[323:288] 8  L##..#..##..#....L
+        36'h900100006,   //[287:252] 7  L#........#.....#L
+        36'h900740016,   //[251:216] 6  L##......#W#....#L
+        36'h800000002,   //[215:180] 5  L................L
+        36'h803C00002,   //[179:144] 4  L..........WW....L
+        36'h801400012,   //[143:108] 3  L.#........##....L
+        36'h900000006,   //[107:72 ] 2  L#..............#L
+        36'h801050412,   //[71 :36 ] 1  L.#..#..##..#....L
+        36'h802AAA802    //[35 :0  ] 0  L....LLLLLLLL....L
+    };
+//    wire [179:0] idx = row * 18 + col;
+//    always @(posedge changing) begin
+//        map[{idx, 1'b0} +: 2] <= map[{idx, 1'b0} +: 2] + 2'd1;
+//    end
     // ---------- Pixel -> tile lookup ----------
     // x / 80 == (x / 16) / 5: a free shift, then a small 7-bit divide by 5.
     wire [10:0] y_rel    = py - Y_OFFSET;
@@ -79,9 +59,9 @@ module tile_map (
     assign u = u_full[6:0];
     assign v = v_full[6:0];
 
-    always @(posedge clk) begin
-        in_map    <= valid;
-        tile_type <= valid ? tiles[index] : FLOOR;
-    end
+always @(posedge clk) begin
+    in_map    <= valid;
+    tile_type <= valid ? map[{index, 1'b0} +: 2] : FLOOR;   // {index,0} = index*2
+end
 
 endmodule
