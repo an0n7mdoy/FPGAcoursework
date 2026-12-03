@@ -40,11 +40,30 @@ wire two_in = (two_sx >= 0) && (two_sx < 48) && (two_sy >= 0) && (two_sy < 48);
 wire [11:0] my_addr  = my_in  ? (my_sy[5:0]  * 12'd48 + my_sx[5:0])  : 12'd0;
 wire [11:0] two_addr = two_in ? (two_sy[5:0] * 12'd48 + two_sx[5:0]) : 12'd0;
 
+// sphere warp: arc-length position of each sprite pixel on the ball, signed 7-bit {wu, wv}
+reg [13:0] warp [0:2303];
+initial $readmemh("warp.mem", warp);
+
+reg [13:0] my_w, two_w;
+always @(posedge pixclk) begin
+    my_w  <= warp[my_addr];                  // same address and 1-clock latency as the marble ROM
+    two_w <= warp[two_addr];
+end
+
+// rolling: surface coordinate minus distance travelled (sign-extend 7 to 11 bits)
+wire [10:0] my_tu  = {{4{my_w[13]}},  my_w[13:7]}  - blkpos_x;
+wire [10:0] my_tv  = {{4{my_w[6]}},   my_w[6:0]}   - blkpos_y;
+wire [10:0] two_tu = {{4{two_w[13]}}, two_w[13:7]} - twopos_x;
+wire [10:0] two_tv = {{4{two_w[6]}},  two_w[6:0]}  - twopos_y;
+wire my_chk  = my_tu[4]  ^ my_tv[4];
+wire two_chk = two_tu[4] ^ two_tv[4];
+
 // delay the inside-the-box flags by one clock, to match the ROM's one-clock delay
 reg my_in_q, two_in_q;
 always @(posedge pixclk) begin
-    my_in_q  <= my_in;
-    two_in_q <= two_in;
+    my_in_q   <= my_in;
+    two_in_q  <= two_in;
+
 end
 
 // ---------------- instantiate sprite ROM ----------------
@@ -145,17 +164,20 @@ wire [11:0] two_red = {two_r, two_g, two_b};
 // marble pixel counts only if we're inside its box and the pixel isn't the transparent colour
 wire my_opaque  = my_in_q  && (my_pix  != KEY);
 wire two_opaque = two_in_q && (two_pix != KEY);
-
+wire [11:0] my_roll  = my_chk  ? my_pix  : ((my_pix  >> 1) & 12'h777);   // darken alternate squares
+wire [11:0] two_roll = two_chk ? two_red : ((two_red >> 1) & 12'h777);
 reg [11:0] out_rgb;
 
 // priority chain. The info bar is always on top (marbles never cover it),
 // then my marble, then the opponent, then the arena.
 always @* begin
     if      (in_bar)     out_rgb = bar_rgb;
-    else if (my_opaque)  out_rgb = my_pix;
-    else if (two_opaque) out_rgb = two_red;
+    else if (my_opaque)  out_rgb = my_roll;
+    else if (two_opaque) out_rgb = two_roll;
     else                 out_rgb = bg_rgb;
 end
+
+
 
 assign {draw_r, draw_g, draw_b} = out_rgb;
 
