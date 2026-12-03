@@ -313,11 +313,11 @@ always @(posedge clk) begin
         end
         
         npx = pos_x + nvx;
-        if      (npx < X_MIN) begin npx = X_MIN; nvx = 24'sd0; end
-        else if (npx > X_MAX) begin npx = X_MAX; nvx = 24'sd0; end
+        if      (npx < X_MIN) begin npx = X_MIN; nvx = -(nvx >>> 1); end
+        else if (npx > X_MAX) begin npx = X_MAX; nvx = -(nvx >>> 1); end
         npy = pos_y + nvy;
-        if      (npy < Y_MIN) begin npy = Y_MIN; nvy = 24'sd0; end
-        else if (npy > Y_MAX) begin npy = Y_MAX; nvy = 24'sd0; end
+        if      (npy < Y_MIN) begin npy = Y_MIN; nvy = -(nvy >>> 1); end
+        else if (npy > Y_MAX) begin npy = Y_MAX; nvy = -(nvy >>> 1); end
 
        
         
