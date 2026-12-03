@@ -20,6 +20,10 @@ module info_bar (
     input             clk,
     input      [10:0] x,          // pixel to draw next clock (pass nx)
     input      [10:0] y,          // current line (pass curr_y)
+    input      [1:0]  p1_lives,   // 0..3 hearts lit on the left
+    input      [1:0]  p2_lives,   // 0..3 hearts lit on the right
+    input      [2:0]  p1_score,   // shown as one digit
+    input      [2:0]  p2_score,
     output reg [11:0] rgb         // colour, 1 clock late
 );
 
@@ -35,18 +39,24 @@ module info_bar (
                       P1_COL   = 12'h4AF,   // blue (P1)
                       P2_COL   = 12'hF55,   // red  (P2)
                       HEART    = 12'hE24,   // heart body
-                      HEART_HI = 12'hFDD;   // heart shine
+                      HEART_HI = 12'hFDD,   // heart shine
+                      HEART_LOST = 12'h435; // lost life: dark heart
 
     // ---------- Text ----------
     // SH = scale shift: each font pixel is 2^SH screen pixels.
     // SH = 2 -> 32 px tall characters, SH = 1 -> 16 px tall.
+    // Score text "P1:P2": a digit's ASCII code is "0" + its value
+    wire [7:0]  p1_digit  = 8'd48 + {5'd0, p1_score};
+    wire [7:0]  p2_digit  = 8'd48 + {5'd0, p2_score};
+    wire [23:0] score_str = {p1_digit, ":", p2_digit};
+
     wire title_on, shadow_on, ids_on, score_on, best_on, p1_on, p2_on, lives1_on, lives2_on;
 
     // One line of text each: top-left corner, size, number of characters, the text
     bar_text #(.X0(32),   .Y0(16), .SH(2), .LEN(12)) t_title  (.str("MARBLE CLASH"),               .x(x), .y(y), .on(title_on));
     bar_text #(.X0(36),   .Y0(20), .SH(2), .LEN(12)) t_shadow (.str("MARBLE CLASH"),               .x(x), .y(y), .on(shadow_on)); // 4 px down-right
     bar_text #(.X0(32),   .Y0(66), .SH(1), .LEN(26)) t_ids    (.str("U5682707 U5758580 U5621825"), .x(x), .y(y), .on(ids_on));
-    bar_text #(.X0(912),  .Y0(18), .SH(2), .LEN(3))  t_score  (.str("0:0"),                        .x(x), .y(y), .on(score_on));
+    bar_text #(.X0(912),  .Y0(18), .SH(2), .LEN(3))  t_score  (.str(score_str),                    .x(x), .y(y), .on(score_on));
     bar_text #(.X0(888),  .Y0(66), .SH(1), .LEN(9))  t_best   (.str("BEST OF 5"),                  .x(x), .y(y), .on(best_on));
     bar_text #(.X0(560),  .Y0(18), .SH(2), .LEN(2))  t_p1     (.str("P1"),                         .x(x), .y(y), .on(p1_on));
     bar_text #(.X0(1296), .Y0(18), .SH(2), .LEN(2))  t_p2     (.str("P2"),                         .x(x), .y(y), .on(p2_on));
@@ -61,6 +71,15 @@ module info_bar (
     bar_heart #(.X0(1160)) h3 (.x(x), .y(y), .on(h_on[3]), .shine(h_hi[3]));   // P2
     bar_heart #(.X0(1200)) h4 (.x(x), .y(y), .on(h_on[4]), .shine(h_hi[4]));
     bar_heart #(.X0(1240)) h5 (.x(x), .y(y), .on(h_on[5]), .shine(h_hi[5]));
+
+    // Which hearts are still alive. Each side loses its inner heart first,
+    // so the remaining hearts stay at the outer edge, mirrored left/right.
+    wire [5:0] h_alive = { (p2_lives >= 2'd1),     // h5: P2 outer
+                           (p2_lives >= 2'd2),     // h4
+                           (p2_lives == 2'd3),     // h3: P2 inner
+                           (p1_lives == 2'd3),     // h2: P1 inner
+                           (p1_lives >= 2'd2),     // h1
+                           (p1_lives >= 2'd1) };   // h0: P1 outer
 
     // ---------- Lines ----------
     wire accent_on = (y >= 11'd96);
@@ -77,8 +96,9 @@ module info_bar (
         else if (best_on)                rgb <= SUB;
         else if (p1_on)                  rgb <= P1_COL;
         else if (p2_on)                  rgb <= P2_COL;
-        else if (|h_hi)                  rgb <= HEART_HI;
-        else if (|h_on)                  rgb <= HEART;
+        else if (|(h_hi & h_alive))      rgb <= HEART_HI;
+        else if (|(h_on & h_alive))      rgb <= HEART;
+        else if (|h_on)                  rgb <= HEART_LOST;
         else if (lives1_on | lives2_on)  rgb <= SUB;
         else                             rgb <= BG;
     end
@@ -122,27 +142,40 @@ module bar_text #(
             "0" : g = {5'b01110, 5'b10001, 5'b10011, 5'b10101, 5'b11001, 5'b10001, 5'b01110};
             "1" : g = {5'b00100, 5'b01100, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b01110};
             "2" : g = {5'b01110, 5'b10001, 5'b00001, 5'b00010, 5'b00100, 5'b01000, 5'b11111};
+            "3" : g = {5'b11111, 5'b00010, 5'b00100, 5'b00010, 5'b00001, 5'b10001, 5'b01110};
+            "4" : g = {5'b00010, 5'b00110, 5'b01010, 5'b10010, 5'b11111, 5'b00010, 5'b00010};
             "5" : g = {5'b11111, 5'b10000, 5'b11110, 5'b00001, 5'b00001, 5'b10001, 5'b01110};
             "6" : g = {5'b00110, 5'b01000, 5'b10000, 5'b11110, 5'b10001, 5'b10001, 5'b01110};
             "7" : g = {5'b11111, 5'b00001, 5'b00010, 5'b00100, 5'b01000, 5'b01000, 5'b01000};
             "8" : g = {5'b01110, 5'b10001, 5'b10001, 5'b01110, 5'b10001, 5'b10001, 5'b01110};
+            "9" : g = {5'b01110, 5'b10001, 5'b10001, 5'b01111, 5'b00001, 5'b00010, 5'b01100};
             ":" : g = {5'b00000, 5'b01100, 5'b01100, 5'b00000, 5'b01100, 5'b01100, 5'b00000};
-            "A" : g = {5'b01110, 5'b10001, 5'b10001, 5'b11111, 5'b10001, 5'b10001, 5'b10001};
-            "B" : g = {5'b11110, 5'b10001, 5'b10001, 5'b11110, 5'b10001, 5'b10001, 5'b11110};
+            "A" : g = {5'b01110, 5'b10001, 5'b11111, 5'b10001, 5'b10001, 5'b10001, 5'b10001};
+            "B" : g = {5'b11110, 5'b10001, 5'b11110, 5'b10001, 5'b10001, 5'b10001, 5'b11110};
             "C" : g = {5'b01110, 5'b10001, 5'b10000, 5'b10000, 5'b10000, 5'b10001, 5'b01110};
-            "E" : g = {5'b11111, 5'b10000, 5'b10000, 5'b11110, 5'b10000, 5'b10000, 5'b11111};
-            "F" : g = {5'b11111, 5'b10000, 5'b10000, 5'b11110, 5'b10000, 5'b10000, 5'b10000};
-            "H" : g = {5'b10001, 5'b10001, 5'b10001, 5'b11111, 5'b10001, 5'b10001, 5'b10001};
+            "D" : g = {5'b11110, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b11110};
+            "E" : g = {5'b11111, 5'b10000, 5'b11100, 5'b10000, 5'b10000, 5'b10000, 5'b11111};
+            "F" : g = {5'b11111, 5'b10000, 5'b11100, 5'b10000, 5'b10000, 5'b10000, 5'b10000};
+            "G" : g = {5'b01111, 5'b10000, 5'b10011, 5'b10001, 5'b10001, 5'b10001, 5'b01110};
+            "H" : g = {5'b10001, 5'b10001, 5'b11111, 5'b10001, 5'b10001, 5'b10001, 5'b10001};
             "I" : g = {5'b01110, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b01110};
+            "J" : g = {5'b00001, 5'b00001, 5'b00001, 5'b00001, 5'b00001, 5'b10001, 5'b01110};
+            "K" : g = {5'b10001, 5'b10010, 5'b11100, 5'b10010, 5'b10001, 5'b10001, 5'b10001};
             "L" : g = {5'b10000, 5'b10000, 5'b10000, 5'b10000, 5'b10000, 5'b10000, 5'b11111};
-            "M" : g = {5'b10001, 5'b11011, 5'b10101, 5'b10101, 5'b10001, 5'b10001, 5'b10001};
+            "M" : g = {5'b10001, 5'b11011, 5'b10101, 5'b10001, 5'b10001, 5'b10001, 5'b10001};
+            "N" : g = {5'b10001, 5'b11001, 5'b10101, 5'b10011, 5'b10001, 5'b10001, 5'b10001};
             "O" : g = {5'b01110, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b01110};
-            "P" : g = {5'b11110, 5'b10001, 5'b10001, 5'b11110, 5'b10000, 5'b10000, 5'b10000};
-            "R" : g = {5'b11110, 5'b10001, 5'b10001, 5'b11110, 5'b10100, 5'b10010, 5'b10001};
-            "S" : g = {5'b01111, 5'b10000, 5'b10000, 5'b01110, 5'b00001, 5'b00001, 5'b11110};
+            "P" : g = {5'b11110, 5'b10001, 5'b11110, 5'b10000, 5'b10000, 5'b10000, 5'b10000};
+            "Q" : g = {5'b01110, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10010, 5'b01101};
+            "R" : g = {5'b11110, 5'b10001, 5'b11110, 5'b10001, 5'b10001, 5'b10001, 5'b10001};
+            "S" : g = {5'b01111, 5'b10000, 5'b01110, 5'b00001, 5'b00001, 5'b10001, 5'b01110};
             "T" : g = {5'b11111, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b00100};
-            "V" : g = {5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b01010, 5'b00100};
             "U" : g = {5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b01110};
+            "V" : g = {5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b01010, 5'b01010, 5'b00100};
+            "W" : g = {5'b10001, 5'b10001, 5'b10001, 5'b10001, 5'b10101, 5'b11011, 5'b10001};
+            "X" : g = {5'b10001, 5'b01010, 5'b00100, 5'b01010, 5'b10001, 5'b10001, 5'b10001};
+            "Y" : g = {5'b10001, 5'b01010, 5'b00100, 5'b00100, 5'b00100, 5'b00100, 5'b00100};
+            "Z" : g = {5'b11111, 5'b00001, 5'b00010, 5'b00100, 5'b01000, 5'b10000, 5'b11111};
             default: g = 35'd0;        // space and anything not drawn
         endcase
     end

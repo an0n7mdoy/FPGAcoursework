@@ -204,7 +204,6 @@ wire [10:0] probe_y = vel_y[23] ? ahead_y - 11'd25 : ahead_y + 11'd25;
 wire [10:0] dprobe_x =  ahead_x - 11'd18;
 wire [10:0] dprobe_y = ahead_y - 11'd18;
 
-
 wire [1:0] t_mid, t_x, t_y, t_dg;
 tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v());
 tile_map map_x   (.clk(clk), .px(probe_x),  .py(blkpos_y), .tile_type(t_x),   .in_map(), .u(), .v());
@@ -313,11 +312,11 @@ always @(posedge clk) begin
         end
         
         npx = pos_x + nvx;
-        if      (npx < X_MIN) begin npx = X_MIN; nvx = -(nvx >>> 1); end
-        else if (npx > X_MAX) begin npx = X_MAX; nvx = -(nvx >>> 1); end
+        if      (npx < X_MIN) begin npx = X_MIN; nvx = 24'sd0; end
+        else if (npx > X_MAX) begin npx = X_MAX; nvx = 24'sd0; end
         npy = pos_y + nvy;
-        if      (npy < Y_MIN) begin npy = Y_MIN; nvy = -(nvy >>> 1); end
-        else if (npy > Y_MAX) begin npy = Y_MAX; nvy = -(nvy >>> 1); end
+        if      (npy < Y_MIN) begin npy = Y_MIN; nvy = 24'sd0; end
+        else if (npy > Y_MAX) begin npy = Y_MAX; nvy = 24'sd0; end
 
        
         
@@ -344,7 +343,11 @@ drawcon drawcon_inst(
     .draw_g(draw_g),
     .draw_b(draw_b),
     .curr_x(curr_x),
-    .curr_y(curr_y)
+    .curr_y(curr_y),
+    .my_lives(blklives),
+    .my_score(blkscore),
+    .two_lives(twolives),
+    .two_score(twoscore)
 );
 vga vga_inst(
     .clk(pixclk),

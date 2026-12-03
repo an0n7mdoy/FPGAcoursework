@@ -13,7 +13,12 @@ module drawcon #(
     output [3:0] draw_g,
     output [3:0] draw_b,
     input  [10:0] curr_x,
-    input  [10:0] curr_y
+    input  [10:0] curr_y,
+    // game state for info bar
+    input  [1:0]  my_lives,
+    input  [2:0]  my_score,
+    input  [1:0]  two_lives,
+    input  [2:0]  two_score
 );
 
 // ---------------- sprite addressing ----------------
@@ -160,12 +165,37 @@ wire [11:0] bg_rgb   = in_map ? tile_rgb : 12'h000;
 wire [11:0] bar_rgb;
 wire        in_bar = (curr_y < 11'd100);
 
+// Lives and score are made in game_top's clk domain, but drawn in pixclk.
+// Pass them through two flip-flops in pixclk first, so a value changing
+// right on a pixclk edge can't upset the drawing logic (clock-domain crossing).
+(* ASYNC_REG = "TRUE" *) reg [9:0] stat_s1, stat_s2;
+always @(posedge pixclk) begin
+    stat_s1 <= {my_lives, my_score, two_lives, two_score};
+    stat_s2 <= stat_s1;
+end
+
+wire [1:0] my_lives_p  = stat_s2[9:8];
+wire [2:0] my_score_p  = stat_s2[7:5];
+wire [1:0] two_lives_p = stat_s2[4:3];
+wire [2:0] two_score_p = stat_s2[2:0];
+// P1 is always the left-hand player (player = 0), P2 the right-hand one,
+// so both boards show the same bar.
+wire [1:0] p1_lives = player ? two_lives_p : my_lives_p;
+wire [1:0] p2_lives = player ? my_lives_p  : two_lives_p;
+wire [2:0] p1_score = player ? two_score_p : my_score_p;
+wire [2:0] p2_score = player ? my_score_p  : two_score_p;
+
 info_bar info_bar_inst (
-    .clk(pixclk),
-    .x  (nx),
-    .y  (curr_y),
-    .rgb(bar_rgb)
+    .clk     (pixclk),
+    .x       (nx),
+    .y       (curr_y),
+    .p1_lives(p1_lives),
+    .p2_lives(p2_lives),
+    .p1_score(p1_score),
+    .p2_score(p2_score),
+    .rgb     (bar_rgb)
 );
+
 
 // Opponent tint: blue channel -> red, red channel -> green and blue
 wire [11:0] my_blue = {my_pix[3:0],   my_pix[3:0],   my_pix[11:8]};    // {B, B, R}
