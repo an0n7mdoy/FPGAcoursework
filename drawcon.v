@@ -154,6 +154,7 @@ always @(posedge pixclk) begin
     end
 end
 
+
 // ---- ROM addresses (multiplies by constants done as shifts + adds) ----
 // x80 = <<6 + <<4
 wire [10:0] lava_v    = {4'd0, v} + ({6'd0, lava_f} << 6) + ({6'd0, lava_f} << 4);  // v + 80*f      (0..1599)
