@@ -44,17 +44,36 @@ module game_top #(
     input  ACL_MISO,
     output ACL_MOSI,
     output ACL_SCLK,
-    output ACL_CSN
+    output ACL_CSN,
+    //map changing
+    input [3:0] mrow,
+    input [4:0] mcol,
+    input mchange
     );
 
-reg [1:0] lives = 3;
-reg [2:0] score = 0;
+reg [1:0] lives = 2'd3;
+reg [2:0] score = 3'd0;
 //internal wires
 wire [3:0] draw_r;
 wire [3:0] draw_g;
 wire [3:0] draw_b;
 wire [10:0] curr_x;
 wire [10:0] curr_y;
+
+
+ reg [359:0] map = {
+        36'h802AAA802,   //[359:324] 9  L....LLLLLLLL....L
+        36'h801050416,   //[323:288] 8  L##..#..##..#....L
+        36'h900100006,   //[287:252] 7  L#........#.....#L
+        36'h900740016,   //[251:216] 6  L##......#W#....#L
+        36'h800000002,   //[215:180] 5  L................L
+        36'h803C00002,   //[179:144] 4  L..........WW....L
+        36'h801400012,   //[143:108] 3  L.#........##....L
+        36'h900000006,   //[107:72 ] 2  L#..............#L
+        36'h801050412,   //[71 :36 ] 1  L.#..#..##..#....L
+        36'h802AAA802    //[35 :0  ] 0  L....LLLLLLLL....L
+    };
+
 
 //------------------------------------------------------------------
 // Accelerometer
@@ -91,6 +110,15 @@ always @(posedge clk) begin
     end
 end
 
+wire [7:0] idx = mrow * 5'd18 + mcol;
+reg changing_q;
+always @(posedge clk) begin
+    if (tick) begin 
+        changing_q <= mchange;
+        if (mchange && !changing_q && mrow < 4'd10 && mcol < 5'd18)   // one step per press, ignore out-of-range
+            map[{idx, 1'b0} +: 2] <= map[{idx, 1'b0} +: 2] + 2'd1;   // . → # → L → W → .
+    end
+end
 //------------------------------------------------------------------
 // Tilt -> acceleration
 //   deadzone 3 counts (~3 deg), saturates at 48 counts (~48 deg).
@@ -206,10 +234,10 @@ wire [10:0] dprobe_x =  ahead_x - 11'd18;
 wire [10:0] dprobe_y = ahead_y - 11'd18;
 
 wire [1:0] t_mid, t_x, t_y, t_dg;
-tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v());
-tile_map map_x   (.clk(clk), .px(probe_x),  .py(blkpos_y), .tile_type(t_x),   .in_map(), .u(), .v());
-tile_map map_y   (.clk(clk), .px(blkpos_x), .py(probe_y),  .tile_type(t_y),   .in_map(), .u(), .v());
-tile_map map_dg  (.clk(clk), .px(dprobe_x), .py(dprobe_y),  .tile_type(t_dg),   .in_map(), .u(), .v());
+tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v(), .map(map));
+tile_map map_x   (.clk(clk), .px(probe_x),  .py(blkpos_y), .tile_type(t_x),   .in_map(), .u(), .v(), .map(map));
+tile_map map_y   (.clk(clk), .px(blkpos_x), .py(probe_y),  .tile_type(t_y),   .in_map(), .u(), .v(), .map(map));
+tile_map map_dg  (.clk(clk), .px(dprobe_x), .py(dprobe_y),  .tile_type(t_dg),   .in_map(), .u(), .v(), .map(map));
 
 localparam [1:0] T_SPIKE = 2'd1, T_LAVA = 2'd2, T_PUDDLE = 2'd3;   // must match tile_map.v
 wire in_lava = (t_mid == T_LAVA);
@@ -350,7 +378,8 @@ drawcon drawcon_inst(
     .two_lives(twolives),
     .two_score(twoscore),
     .my_dash_cd(dash_cd),
-    .two_dash_cd(twodash_cd)
+    .two_dash_cd(twodash_cd),
+    .map(map)
 );
 vga vga_inst(
     .clk(pixclk),

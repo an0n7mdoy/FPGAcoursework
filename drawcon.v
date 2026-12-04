@@ -21,7 +21,8 @@ module drawcon #(
     input  [2:0]  two_score,
     // dash:
     input [7:0] my_dash_cd,
-    input [7:0] two_dash_cd
+    input [7:0] two_dash_cd,
+    input [359:0] map
 );
 
 // ---------------- sprite addressing ----------------
@@ -112,7 +113,8 @@ tile_map tile_map_inst (
     .tile_type(tile_type),
     .in_map   (in_map),
     .u        (u),
-    .v        (v)
+    .v        (v),
+    .map      (map)
 );
 
 // ---- lava frame counter: advance every LAVA_N screen refreshes ----

@@ -45,9 +45,12 @@ module top (
     reg [7:0] twodash_cd;
     wire [7:0] blkdash_cd;
     reg [1:0] twolives = 2'd3;    
-    wire [1:0] blklives;
-    reg [2:0] twoscore;
-    wire [2:0] blkscore;
+    wire [1:0] blklives = 2'd3;
+    reg [2:0] twoscore = 3'd0;
+    wire [2:0] blkscore = 3'd0;
+    reg [3:0] mrow;
+    reg [4:0] mcol;
+    reg mchange = 1'b0;
     // Hold the PHY in reset until the clocks are stable, then 1 ms more.
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
@@ -70,7 +73,13 @@ module top (
         pl1 <= sw;
         player <= pl1;
     end
-
+    
+    always @(posedge clk) if (player) begin
+        mchange <= bt2[3] | bt2[4];
+        if      (bt2[3]) begin mrow <= 4'd4; mcol <= 5'd10; end   // BTNR: row 4, col 10
+        else if (bt2[4]) begin mrow <= 4'd2; mcol <= 5'd8;  end   // BTND: row 2, col 8
+    end
+    
     // Send a frame every 1 ms (50,000 clocks)
     reg [15:0] timer = 0;
     always @(posedge clk)
@@ -80,7 +89,7 @@ module top (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 284 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({284'd0, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        .payload ({274'd0, (player ? {mchange, mrow, mcol} : 10'b0), blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -105,6 +114,11 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
+                if (~player) begin
+                    mchange <= rx_payload[93];
+                    mrow <= rx_payload[92:89];
+                    mcol <= rx_payload[88:84];
+                end
                 twoscore   <= rx_payload[83:81];
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
@@ -148,7 +162,10 @@ module top (
         .ACL_MISO(ACL_MISO),
         .ACL_MOSI(ACL_MOSI),
         .ACL_SCLK(ACL_SCLK),
-        .ACL_CSN(ACL_CSN)
+        .ACL_CSN(ACL_CSN),
+        .mrow(mrow),
+        .mcol(mcol),
+        .mchange(mchange)
     );
     
     seg7_hex display (
