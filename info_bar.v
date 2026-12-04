@@ -2,15 +2,17 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: info_bar
 // Description: The 1440 x 100 information bar at the top of the screen.
-//   Static for now: game name, group IDs, score (best of 5) and 3 lives each.
 //
 //   Layout (x ranges in screen pixels):
-//     0 - 477    : "MARBLE CLASH" (32 px tall, gold, drop shadow)
-//                  group IDs underneath (16 px tall, 3 IDs = 26 characters)
-//     478 - 479  : thin divider
-//     560 - 1360 : P1  hearts  score  hearts  P2   (centred on x = 960)
-//                  "LIVES"  "BEST OF 5"  "LIVES" underneath
-//     y 96 - 99  : amber line separating the bar from the arena
+//     24  - 440  : "MARBLE CLASH" (32 px tall, gold, drop shadow)
+//                  group IDs underneath (16 px tall)
+//     456 - 457  : divider
+//     488 - 1016 : P1  hearts  score  hearts  P2   (centred on x = 752)
+//                  dash bar  "FIRST TO 5"  dash bar underneath
+//     1040 - 1041: divider
+//     1096 - 1384: button controls, 32 x 32 icons with the button name under each
+//                  pause (LEFT)   dash (CENTER)   settings (UP)
+//     y 96 - 99  : dark line separating the bar from the arena
 //
 //   Timing: like the tile ROMs, give it the NEXT pixel (nx, curr_y). The colour
 //   is registered, so it comes out one clock later, lined up with curr_x.
@@ -32,21 +34,33 @@ module info_bar (
 );
 
     // ---------- Colours (12-bit RGB) ----------
-    localparam [11:0] BG       = 12'h213,   // deep indigo background
-                      ACCENT   = 12'hF90,   // amber bottom line
-                      DIV      = 12'h436,   // divider
-                      TITLE    = 12'hFC3,   // gold game name
-                      SHADOW   = 12'h102,   // title drop shadow
-                      ID_COL   = 12'hA9C,   // lavender IDs
-                      SCORE    = 12'hFFF,   // white score
-                      SUB      = 12'h87A,   // muted small labels
-                      MY_COL   = 12'h4AF,   // blue: this board's player
-                      OPP_COL  = 12'hF55,   // red:  the opponent
-                      HEART    = 12'hE24,   // heart body
-                      HEART_HI = 12'hFDD,   // heart shine
-                      HEART_LOST = 12'h435, // lost life: dark heart
+    localparam [11:0] BG         = 12'hA50, // brown background (#AA5500)
+                      ACCENT     = 12'h310, // dark line under the bar
+                      DIV        = 12'h620, // dividers (darker brown)
+                      TITLE      = 12'hFE5, // light gold game name
+                      SHADOW     = 12'h310, // drop shadows (dark brown)
+                      ID_COL     = 12'hFEC, // cream IDs
+                      SCORE      = 12'hFFF, // white score
+                      SUB        = 12'hFDB, // peach small labels
+                      MY_COL     = 12'h9DF, // light blue: this board's player
+                      OPP_COL    = 12'hFAA, // light red:  the opponent
+                      HEART      = 12'hF22, // heart body
+                      HEART_HI   = 12'hFDD, // heart shine
+                      HEART_LOST = 12'h520, // lost life: dark heart
                       DASH_FULL  = 12'hFFF, // dash bar: charged part (white)
-                      DASH_EMPTY = 12'h102; // dash bar: still recharging (dark)
+                      DASH_EMPTY = 12'h310, // dash bar: still recharging (dark)
+                      ICON       = 12'hFFF, // icon main shape (white)
+                      ICON_ACC   = 12'hFE5, // icon details (light yellow)
+                      ICON_DIM   = 12'hFDB, // pause frame (peach)
+                      KEY_COL    = 12'hFEC; // button names under the icons
+
+    // ---------- Layout ----------
+    // Centre block, symmetric about x = 752 (the middle of the score)
+    localparam P1_X  = 488,   P2_X  = 952;               // "P1" / "P2" (64 px wide)
+    localparam H1_X  = 568,   H2_X  = 824;               // first heart of each group (3 x 40 px)
+    localparam SC_X  = 704;                              // score "P1:P2" (96 px wide)
+    // Control icons: column centres 1112, 1240, 1368
+    localparam I1_X  = 1096,  I2_X  = 1224,  I3_X = 1352;
 
     // ---------- Text ----------
     // SH = scale shift: each font pixel is 2^SH screen pixels.
@@ -56,27 +70,44 @@ module info_bar (
     wire [7:0]  p2_digit  = 8'd48 + {5'd0, p2_score};
     wire [23:0] score_str = {p1_digit, ":", p2_digit};
 
-    wire title_on, shadow_on, ids_on, score_on, best_on, p1_on, p2_on, lives1_on, lives2_on;
+    wire title_on, shadow_on, ids_on, score_on, best_on, p1_on, p2_on;
+    wire score_sh, p1_sh, p2_sh;
+    wire k_left_on, k_centre_on, k_up_on;
 
     // One line of text each: top-left corner, size, number of characters, the text
-    bar_text #(.X0(32),   .Y0(16), .SH(2), .LEN(12)) t_title  (.str("MARBLE CLASH"),               .x(x), .y(y), .on(title_on));
-    bar_text #(.X0(36),   .Y0(20), .SH(2), .LEN(12)) t_shadow (.str("MARBLE CLASH"),               .x(x), .y(y), .on(shadow_on)); // 4 px down-right
-    bar_text #(.X0(32),   .Y0(66), .SH(1), .LEN(26)) t_ids    (.str("U5682707 U5758580 U5621825"), .x(x), .y(y), .on(ids_on));
-    bar_text #(.X0(912),  .Y0(18), .SH(2), .LEN(3))  t_score  (.str(score_str),                    .x(x), .y(y), .on(score_on));
-    bar_text #(.X0(888),  .Y0(66), .SH(1), .LEN(9))  t_best   (.str("BEST OF 5"),                  .x(x), .y(y), .on(best_on));
-    bar_text #(.X0(560),  .Y0(18), .SH(2), .LEN(2))  t_p1     (.str("P1"),                         .x(x), .y(y), .on(p1_on));
-    bar_text #(.X0(1296), .Y0(18), .SH(2), .LEN(2))  t_p2     (.str("P2"),                         .x(x), .y(y), .on(p2_on));
-    bar_text #(.X0(664),  .Y0(66), .SH(1), .LEN(5))  t_lives1 (.str("LIVES"),                      .x(x), .y(y), .on(lives1_on));
-    bar_text #(.X0(1176), .Y0(66), .SH(1), .LEN(5))  t_lives2 (.str("LIVES"),                      .x(x), .y(y), .on(lives2_on));
+    bar_text #(.X0(24),   .Y0(16), .SH(2), .LEN(12)) t_title  (.str("MARBLE CLASH"),               .x(x), .y(y), .on(title_on));
+    bar_text #(.X0(28),   .Y0(20), .SH(2), .LEN(12)) t_shadow (.str("MARBLE CLASH"),               .x(x), .y(y), .on(shadow_on)); // 4 px down-right
+    bar_text #(.X0(24),   .Y0(66), .SH(1), .LEN(26)) t_ids    (.str("U5682707 U5758580 U5621825"), .x(x), .y(y), .on(ids_on));
+    bar_text #(.X0(SC_X), .Y0(18), .SH(2), .LEN(3))  t_score  (.str(score_str),                    .x(x), .y(y), .on(score_on));
+    bar_text #(.X0(672),  .Y0(66), .SH(1), .LEN(10)) t_best   (.str("FIRST TO 5"),                 .x(x), .y(y), .on(best_on));
+    bar_text #(.X0(P1_X), .Y0(18), .SH(2), .LEN(2))  t_p1     (.str("P1"),                         .x(x), .y(y), .on(p1_on));
+    bar_text #(.X0(P2_X), .Y0(18), .SH(2), .LEN(2))  t_p2     (.str("P2"),                         .x(x), .y(y), .on(p2_on));
+    // Dark drop shadows (2 px down-right) so the score and P1 / P2 stand out on brown
+    bar_text #(.X0(SC_X + 2), .Y0(20), .SH(2), .LEN(3)) t_score_s (.str(score_str), .x(x), .y(y), .on(score_sh));
+    bar_text #(.X0(P1_X + 2), .Y0(20), .SH(2), .LEN(2)) t_p1_s    (.str("P1"),      .x(x), .y(y), .on(p1_sh));
+    bar_text #(.X0(P2_X + 2), .Y0(20), .SH(2), .LEN(2)) t_p2_s    (.str("P2"),      .x(x), .y(y), .on(p2_sh));
+    // Button names, centred under their icons
+    bar_text #(.X0(1080), .Y0(66), .SH(1), .LEN(4))  t_k_left (.str("LEFT"),                       .x(x), .y(y), .on(k_left_on));
+    bar_text #(.X0(1192), .Y0(66), .SH(1), .LEN(6))  t_k_cent (.str("CENTER"),                     .x(x), .y(y), .on(k_centre_on));
+    bar_text #(.X0(1352), .Y0(66), .SH(1), .LEN(2))  t_k_up   (.str("UP"),                         .x(x), .y(y), .on(k_up_on));
 
     // ---------- Hearts (32 x 32 each) ----------
     wire [5:0] h_on, h_hi;
-    bar_heart #(.X0(648))  h0 (.x(x), .y(y), .on(h_on[0]), .shine(h_hi[0]));   // P1
-    bar_heart #(.X0(688))  h1 (.x(x), .y(y), .on(h_on[1]), .shine(h_hi[1]));
-    bar_heart #(.X0(728))  h2 (.x(x), .y(y), .on(h_on[2]), .shine(h_hi[2]));
-    bar_heart #(.X0(1160)) h3 (.x(x), .y(y), .on(h_on[3]), .shine(h_hi[3]));   // P2
-    bar_heart #(.X0(1200)) h4 (.x(x), .y(y), .on(h_on[4]), .shine(h_hi[4]));
-    bar_heart #(.X0(1240)) h5 (.x(x), .y(y), .on(h_on[5]), .shine(h_hi[5]));
+    bar_heart #(.X0(H1_X))      h0 (.x(x), .y(y), .on(h_on[0]), .shine(h_hi[0]));   // P1
+    bar_heart #(.X0(H1_X + 40)) h1 (.x(x), .y(y), .on(h_on[1]), .shine(h_hi[1]));
+    bar_heart #(.X0(H1_X + 80)) h2 (.x(x), .y(y), .on(h_on[2]), .shine(h_hi[2]));
+    bar_heart #(.X0(H2_X))      h3 (.x(x), .y(y), .on(h_on[3]), .shine(h_hi[3]));   // P2
+    bar_heart #(.X0(H2_X + 40)) h4 (.x(x), .y(y), .on(h_on[4]), .shine(h_hi[4]));
+    bar_heart #(.X0(H2_X + 80)) h5 (.x(x), .y(y), .on(h_on[5]), .shine(h_hi[5]));
+
+    // Heart shadows: the same hearts 2 px down-right, drawn dark underneath
+    wire [5:0] hs_on, hs_unused;
+    bar_heart #(.X0(H1_X + 2),  .Y0(20)) hs0 (.x(x), .y(y), .on(hs_on[0]), .shine(hs_unused[0]));
+    bar_heart #(.X0(H1_X + 42), .Y0(20)) hs1 (.x(x), .y(y), .on(hs_on[1]), .shine(hs_unused[1]));
+    bar_heart #(.X0(H1_X + 82), .Y0(20)) hs2 (.x(x), .y(y), .on(hs_on[2]), .shine(hs_unused[2]));
+    bar_heart #(.X0(H2_X + 2),  .Y0(20)) hs3 (.x(x), .y(y), .on(hs_on[3]), .shine(hs_unused[3]));
+    bar_heart #(.X0(H2_X + 42), .Y0(20)) hs4 (.x(x), .y(y), .on(hs_on[4]), .shine(hs_unused[4]));
+    bar_heart #(.X0(H2_X + 82), .Y0(20)) hs5 (.x(x), .y(y), .on(hs_on[5]), .shine(hs_unused[5]));
 
     // Which hearts are still alive. Each side loses its inner heart first,
     // so the remaining hearts stay at the outer edge, mirrored left/right.
@@ -87,6 +118,12 @@ module info_bar (
                            (p1_lives >= 2'd2),     // h1
                            (p1_lives >= 2'd1) };   // h0: P1 outer
 
+    // ---------- Control icons (32 x 32 each) ----------
+    wire pause_m, pause_a, dash_m, dash_a, cal_m, cal_a;
+    bar_icon #(.X0(I1_X), .KIND(0)) i_pause (.x(x), .y(y), .main(pause_m), .acc(pause_a));
+    bar_icon #(.X0(I2_X), .KIND(1)) i_dash  (.x(x), .y(y), .main(dash_m),  .acc(dash_a));
+    bar_icon #(.X0(I3_X), .KIND(2)) i_cal   (.x(x), .y(y), .main(cal_m),   .acc(cal_a));
+
     // DASH CD BARS:
     reg [5:0] p1_fill, p2_fill;
     always @(posedge clk) begin
@@ -94,26 +131,26 @@ module info_bar (
         p2_fill <= 6'd60 - p2_dash_cd / 8'd3;
     end
 
-    // Box including the outline, and the 60 x 7 inside of it
-    wire d1_box = (x >= 11'd559)  && (x <= 11'd620)  && (y >= 11'd68) && (y <= 11'd76);
-    wire d2_box = (x >= 11'd1295) && (x <= 11'd1356) && (y >= 11'd68) && (y <= 11'd76);
-    wire d1_in  = (x >= 11'd560)  && (x <= 11'd619)  && (y >= 11'd69) && (y <= 11'd75);
-    wire d2_in  = (x >= 11'd1296) && (x <= 11'd1355) && (y >= 11'd69) && (y <= 11'd75);
+    // Box including the outline, and the 60 x 7 inside of it (under "P1" / "P2")
+    wire d1_box = (x >= P1_X - 1) && (x <= P1_X + 60) && (y >= 11'd68) && (y <= 11'd76);
+    wire d2_box = (x >= P2_X - 1) && (x <= P2_X + 60) && (y >= 11'd68) && (y <= 11'd76);
+    wire d1_in  = (x >= P1_X)     && (x <= P1_X + 59) && (y >= 11'd69) && (y <= 11'd75);
+    wire d2_in  = (x >= P2_X)     && (x <= P2_X + 59) && (y >= 11'd69) && (y <= 11'd75);
 
     // Distance from the player's own end of the bar (0..59 inside it).
     // P1 fills from its left end, P2 from its right end: towards the centre.
-    wire [10:0] d1_pos = x - 11'd560;
-    wire [10:0] d2_pos = 11'd1355 - x;
+    wire [10:0] d1_pos = x - P1_X;
+    wire [10:0] d2_pos = (P2_X + 59) - x;
     wire d1_white = d1_in && (d1_pos < {5'd0, p1_fill});
     wire d2_white = d2_in && (d2_pos < {5'd0, p2_fill});
 
     wire [11:0] p1_col = player ? OPP_COL : MY_COL;
     wire [11:0] p2_col = player ? MY_COL  : OPP_COL;
 
-
     // ---------- Lines ----------
     wire accent_on = (y >= 11'd96);
-    wire div_on    = (x >= 11'd478) && (x < 11'd480) && (y >= 11'd16) && (y < 11'd84);
+    wire div_on    = ((x >= 11'd456)  && (x < 11'd458) ||
+                      (x >= 11'd1040) && (x < 11'd1042)) && (y >= 11'd16) && (y < 11'd84);
 
     // ---------- Pick the colour (first match wins), register it ----------
     always @(posedge clk) begin
@@ -126,17 +163,125 @@ module info_bar (
         else if (best_on)                rgb <= SUB;
         else if (p1_on)                  rgb <= p1_col;
         else if (p2_on)                  rgb <= p2_col;
+        else if (score_sh | p1_sh | p2_sh) rgb <= SHADOW;
         else if (|(h_hi & h_alive))      rgb <= HEART_HI;
         else if (|(h_on & h_alive))      rgb <= HEART;
         else if (|h_on)                  rgb <= HEART_LOST;
+        else if (|hs_on)                 rgb <= SHADOW;      // heart shadows
         else if (d1_white | d2_white)    rgb <= DASH_FULL;
         else if (d1_in | d2_in)          rgb <= DASH_EMPTY;
         else if (d1_box)                 rgb <= p1_col;      // outline in the player's colour
         else if (d2_box)                 rgb <= p2_col;
-        else if (lives1_on | lives2_on)  rgb <= SUB;
+        // control icons
+        else if (pause_m)                rgb <= ICON;       // pause bars
+        else if (pause_a)                rgb <= ICON_DIM;   // pause frame
+        else if (dash_m)                 rgb <= MY_COL;      // the ball, in this board's colour
+        else if (dash_a | cal_a)         rgb <= ICON_ACC;    // speed trail, gear centre
+        else if (cal_m)                  rgb <= ICON;
+        else if (k_left_on | k_centre_on | k_up_on) rgb <= KEY_COL;
         else                             rgb <= BG;
     end
 
+endmodule
+
+
+//////////////////////////////////////////////////////////////////////////////////
+// bar_icon: one 32 x 32 control icon (16 x 16 drawing, each pixel 2 x 2).
+//   KIND 0 = pause, 1 = dash (ball with speed trail), 2 = settings (gear)
+//   main / acc = the two colours of the drawing.
+//////////////////////////////////////////////////////////////////////////////////
+module bar_icon #(
+    parameter X0   = 0,
+    parameter Y0   = 18,
+    parameter KIND = 0
+)(
+    input  [10:0] x,
+    input  [10:0] y,
+    output        main,
+    output        acc
+);
+    wire inside = (x >= X0) && (x < X0 + 32) && (y >= Y0) && (y < Y0 + 32);
+
+    wire [10:0] rx  = x - X0;
+    wire [10:0] ry  = y - Y0;
+    wire [3:0]  col = rx[4:1];          // divide by 2
+    wire [3:0]  row = ry[4:1];
+
+    function [31:0] pause_row;   // {main, accent} for one 16-pixel row
+        input [3:0] r;
+        case (r)
+            4'd0 : pause_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd1 : pause_row = {16'b0000000000000000, 16'b0011111111111100};
+            4'd2 : pause_row = {16'b0000000000000000, 16'b0100000000000010};
+            4'd3 : pause_row = {16'b0000000000000000, 16'b0100000000000010};
+            4'd4 : pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd5 : pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd6 : pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd7 : pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd8 : pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd9 : pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd10: pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd11: pause_row = {16'b0000011001100000, 16'b0100000000000010};
+            4'd12: pause_row = {16'b0000000000000000, 16'b0100000000000010};
+            4'd13: pause_row = {16'b0000000000000000, 16'b0100000000000010};
+            4'd14: pause_row = {16'b0000000000000000, 16'b0011111111111100};
+            4'd15: pause_row = {16'b0000000000000000, 16'b0000000000000000};
+            default: pause_row = 32'd0;
+        endcase
+    endfunction
+
+    function [31:0] dash_row;   // {main, accent} for one 16-pixel row
+        input [3:0] r;
+        case (r)
+            4'd0 : dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd1 : dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd2 : dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd3 : dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd4 : dash_row = {16'b0000000000111100, 16'b0000000000000000};
+            4'd5 : dash_row = {16'b0000000001111110, 16'b0011111100000000};
+            4'd6 : dash_row = {16'b0000000011111111, 16'b0000000000000000};
+            4'd7 : dash_row = {16'b0000000011111111, 16'b1111111100000000};
+            4'd8 : dash_row = {16'b0000000011111111, 16'b1111111100000000};
+            4'd9 : dash_row = {16'b0000000011111111, 16'b0000000000000000};
+            4'd10: dash_row = {16'b0000000001111110, 16'b0001111100000000};
+            4'd11: dash_row = {16'b0000000000111100, 16'b0000000000000000};
+            4'd12: dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd13: dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd14: dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd15: dash_row = {16'b0000000000000000, 16'b0000000000000000};
+            default: dash_row = 32'd0;
+        endcase
+    endfunction
+
+    function [31:0] calib_row;   // {main, accent} for one 16-pixel row
+        input [3:0] r;
+        case (r)
+            4'd0 : calib_row = {16'b0000000000000000, 16'b0000000000000000};
+            4'd1 : calib_row = {16'b0000001111000000, 16'b0000000000000000};
+            4'd2 : calib_row = {16'b0011001111001100, 16'b0000000000000000};
+            4'd3 : calib_row = {16'b0011111111111100, 16'b0000000000000000};
+            4'd4 : calib_row = {16'b0001111111111000, 16'b0000000000000000};
+            4'd5 : calib_row = {16'b0001110000111000, 16'b0000000000000000};
+            4'd6 : calib_row = {16'b0111100000011110, 16'b0000000000000000};
+            4'd7 : calib_row = {16'b0111100000011110, 16'b0000000110000000};
+            4'd8 : calib_row = {16'b0111100000011110, 16'b0000000110000000};
+            4'd9 : calib_row = {16'b0111100000011110, 16'b0000000000000000};
+            4'd10: calib_row = {16'b0001110000111000, 16'b0000000000000000};
+            4'd11: calib_row = {16'b0001111111111000, 16'b0000000000000000};
+            4'd12: calib_row = {16'b0011111111111100, 16'b0000000000000000};
+            4'd13: calib_row = {16'b0011001111001100, 16'b0000000000000000};
+            4'd14: calib_row = {16'b0000001111000000, 16'b0000000000000000};
+            4'd15: calib_row = {16'b0000000000000000, 16'b0000000000000000};
+            default: calib_row = 32'd0;
+        endcase
+    endfunction
+
+    // KIND is a constant, so only one of the three tables is built
+    wire [31:0] line = (KIND == 0) ? pause_row(row) :
+                       (KIND == 1) ? dash_row(row)  : calib_row(row);
+
+    assign main = inside && line[16 + (4'd15 - col)];   // bit 15 of each half = left pixel
+    assign acc  = inside && line[      (4'd15 - col)];
 endmodule
 
 
