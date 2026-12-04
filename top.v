@@ -74,11 +74,6 @@ module top (
         player <= pl1;
     end
     
-    always @(posedge clk) if (player) begin
-        mchange <= bt2[3] | bt2[4];
-        if      (bt2[3]) begin mrow <= 4'd4; mcol <= 5'd10; end   // BTNR: row 4, col 10
-        else if (bt2[4]) begin mrow <= 4'd2; mcol <= 5'd8;  end   // BTND: row 2, col 8
-    end
     
     // Send a frame every 1 ms (50,000 clocks)
     reg [15:0] timer = 0;
@@ -109,16 +104,21 @@ module top (
 
     reg [15:0] good_count = 0, bad_count = 0;
     always @(posedge clk) begin
+        if (player) begin
+            mchange <= bt2[3] | bt2[4];
+            if      (bt2[3]) begin mrow <= 4'd4; mcol <= 5'd10; end   // BTNR: row 4, col 10
+            else if (bt2[4]) begin mrow <= 4'd2; mcol <= 5'd8;  end   // BTND: row 2, col 8
+        end else if (ok) begin
+            mchange <= rx_payload[93];
+            mrow    <= rx_payload[92:89];
+            mcol    <= rx_payload[88:84];
+        end
+    end
+    always @(posedge clk) begin
         if (!ETH_RSTN) begin                // start counting from 0 once the link is up
             good_count <= 0;
             bad_count  <= 0;
         end else begin
-            if (ok) begin
-                if (~player) begin
-                    mchange <= rx_payload[93];
-                    mrow <= rx_payload[92:89];
-                    mcol <= rx_payload[88:84];
-                end
                 twoscore   <= rx_payload[83:81];
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
