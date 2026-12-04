@@ -89,8 +89,8 @@ module top (
     always @(posedge clk) if (timer == 0) begin   // once per 1 ms
         ms <= ms + 1;
         if (ms == 0) begin                         // every 16 ms
-            pb_q <= bt2[0];
-            if (bt2[0] && !pb_q) pause_s <= ~pause_s;
+            pb_q <= bt2[2];
+            if (bt2[2] && !pb_q && ~twopause) pause_s <= ~pause_s;
         end
     end
 

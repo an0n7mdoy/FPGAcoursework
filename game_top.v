@@ -218,7 +218,7 @@ wire round_over = (lives == 0) || (twolives == 0);
 wire new_round  = tick && (round_cd == 7'd1);         // last tick of the pause
 
 reg signed [23:0] pos_x, pos_y;
-reg signed [23:0] nvx, nvy, npx, npy;
+reg signed [23:0] nvx, nvy;
 reg signed [23:0] fvx, fvy, vel_x, vel_y;
 wire signed [11:0] dx  = $signed({1'b0, twopos_x}) - $signed({1'b0, blkpos_x});
 wire signed [11:0] dy  = $signed({1'b0, twopos_y}) - $signed({1'b0, blkpos_y});
@@ -227,28 +227,37 @@ wire signed [23:0] d2  = dx*dx + dy*dy;
 wire hit = (d2 <= R_SQ);
 wire hit_any = hit || twohit;
 
-wire [10:0] ahead_x = blkpos_x + vel_x[18:8];   // centre next tick (wraps mod 2048, which is fine)
-wire [10:0] ahead_y = blkpos_y + vel_y[18:8];
-wire [10:0] probe_x = vel_x[23] ? ahead_x - 11'd25 : ahead_x + 11'd25;
-wire [10:0] probe_y = vel_y[23] ? ahead_y - 11'd25 : ahead_y + 11'd25;
-wire [10:0] dprobe_x = vel_x[23] ? ahead_x - 11'd18 : ahead_x + 11'd18;
-wire [10:0] dprobe_y = vel_y[23] ? ahead_y - 11'd18 : ahead_y + 11'd18;
-
-wire [1:0] t_mid, t_x, t_y, t_dg;
-tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v(), .map(map));
-tile_map map_x   (.clk(clk), .px(probe_x),  .py(blkpos_y), .tile_type(t_x),   .in_map(), .u(), .v(), .map(map));
-tile_map map_y   (.clk(clk), .px(blkpos_x), .py(probe_y),  .tile_type(t_y),   .in_map(), .u(), .v(), .map(map));
-tile_map map_dg  (.clk(clk), .px(dprobe_x), .py(dprobe_y),  .tile_type(t_dg),   .in_map(), .u(), .v(), .map(map));
-
 localparam [1:0] T_SPIKE = 2'd1, T_LAVA = 2'd2, T_PUDDLE = 2'd3;   // must match tile_map.v
+
+// leading edge after this tick's step; 2 points per axis at ±16 px off centre
+wire [10:0] ax = blkpos_x + vel_x[18:8];
+wire [10:0] ay = blkpos_y + vel_y[18:8];
+wire [10:0] lx = vel_x[23] ? ax - 11'd25 : ax + 11'd25;
+wire [10:0] ly = vel_y[23] ? ay - 11'd25 : ay + 11'd25;
+
+wire [1:0] t_mid, tx0, tx1, ty0, ty1;
+tile_map map_mid (.clk(clk), .px(blkpos_x),          .py(blkpos_y),          .tile_type(t_mid), .in_map(), .u(), .v(), .map(map));
+tile_map map_x0  (.clk(clk), .px(lx),                .py(blkpos_y - 11'd16), .tile_type(tx0),   .in_map(), .u(), .v(), .map(map));
+tile_map map_x1  (.clk(clk), .px(lx),                .py(blkpos_y + 11'd16), .tile_type(tx1),   .in_map(), .u(), .v(), .map(map));
+tile_map map_y0  (.clk(clk), .px(blkpos_x - 11'd16), .py(ly),                .tile_type(ty0),   .in_map(), .u(), .v(), .map(map));
+tile_map map_y1  (.clk(clk), .px(blkpos_x + 11'd16), .py(ly),                .tile_type(ty1),   .in_map(), .u(), .v(), .map(map));
+
 wire in_lava = (t_mid == T_LAVA);
 wire on_ice  = (t_mid == T_PUDDLE);
-wire wall_x  = (t_x   == T_SPIKE);
-wire wall_y  = (t_y   == T_SPIKE);
-wire wall_dg = (t_dg  == T_SPIKE);
+// shortcut: box-like corners, so it can bounce up to ~6 px before a wall corner; add a centre probe if that shows
+wire wall_x  = (tx0 == T_SPIKE) || (tx1 == T_SPIKE);
+wire wall_y  = (ty0 == T_SPIKE) || (ty1 == T_SPIKE);
 
-
+// move 3 clocks after tick: vel_x/vel_y hold this tick's velocity and tile_map (1 clock late) has caught up
+reg [2:0] tick_sr;
+always @(posedge clk) tick_sr <= {tick_sr[1:0], tick};
+wire move = tick_sr[2];
+localparam [2:0] WIN_SCORE = 3'd5;
+// 1 = P1 (player 0) won, 2 = P2 (player 1) won, 0 = match on; holds through the final 2 s pause
+wire [1:0] win = (score    == WIN_SCORE) ? (player ? 2'd2 : 2'd1) :
+                 (twoscore == WIN_SCORE) ? (player ? 2'd1 : 2'd2) : 2'd0;
 always @(posedge clk) begin
+
     if (!rst) begin
         score <= 0; lives <= 2'd3; round_cd <= 0; armed <= 0;
         blklives <= 2'd3; blkscore <= 3'd0;          // so the first frames don't say "0 lives"
@@ -267,7 +276,10 @@ always @(posedge clk) begin
             blklives <= lives;                        // moved out of the physics branch, which is frozen during the pause
             blkscore <= score;
         end
-        if (new_round)                   lives <= 2'd3;
+        if (new_round) begin
+            lives <= 2'd3;
+            if (win != 0) score <= 3'd0;
+        end
         else if (in_lava && inv_cd == 0) lives <= 0;
     end
     if (!rst || in_lava || new_round) begin
@@ -280,8 +292,8 @@ always @(posedge clk) begin
         inv_cd <= 0;
     end else if (tick && round_cd == 0 && ~pause) begin
     
-        dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // new press only
-        dash_prev <= btn[2];
+        dash = btn[0] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // new press only
+        dash_prev <= btn[0];
         if (dash)              dash_cd <= 8'd180;
         else if (dash_cd != 0) dash_cd <= dash_cd - 1;
 
@@ -311,7 +323,7 @@ always @(posedge clk) begin
                 nvx = (nvx + (twovel_x <<< 3) - twovel_x) >>> 3;
             end
         end
-        if (wall_x && (nvx[23] == vel_x[23])) nvx = -(nvx >>> 1);
+
        
 
        
@@ -335,27 +347,19 @@ always @(posedge clk) begin
                 nvy = (nvy + (twovel_y <<< 3) - twovel_y) >>> 3;
             end 
         end
-        if (wall_y && (nvy[23] == vel_y[23])) nvy = -(nvy >>> 1);
-        
-        if (wall_dg && (nvy[23] == vel_y[23]) && (nvx[23] == vel_x[23])) begin
-            nvy = -(nvy >>> 1);
-            nvx = -(nvx >>> 1);
-        end
-        
-        npx = pos_x + nvx;
-        if      (npx < X_MIN) begin npx = X_MIN; nvx = -(nvx >>> 1); end
-        else if (npx > X_MAX) begin npx = X_MAX; nvx = -(nvx >>> 1); end
-        npy = pos_y + nvy;
-        if      (npy < Y_MIN) begin npy = Y_MIN; nvy = -(nvy >>> 1); end
-        else if (npy > Y_MAX) begin npy = Y_MAX; nvy = -(nvy >>> 1); end
 
-       
+               
         
         fvel_x <= fvx; fvel_y <= fvy;
         vel_x  <= nvx; vel_y  <= nvy;
-        pos_x  <= npx; pos_y  <= npy;
         blkhit <= hit;
         blkdash_cd <= dash_cd; 
+    end else if (move && round_cd == 0 && ~pause) begin
+        // each axis on its own: if its step would put the edge in a wall (or off the arena), bounce instead of moving
+        if (wall_x || pos_x + vel_x < X_MIN || pos_x + vel_x > X_MAX) vel_x <= -(vel_x >>> 1);
+        else                                                          pos_x <= pos_x + vel_x;
+        if (wall_y || pos_y + vel_y < Y_MIN || pos_y + vel_y > Y_MAX) vel_y <= -(vel_y >>> 1);
+        else                                                          pos_y <= pos_y + vel_y;
     end
 end
 
@@ -382,7 +386,7 @@ drawcon drawcon_inst(
     .my_dash_cd(dash_cd),
     .two_dash_cd(twodash_cd),
     .map(map),
-    .dim(pause)
+    .dim(pause || round_cd != 0)
 );
 vga vga_inst(
     .clk(pixclk),
