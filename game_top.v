@@ -386,7 +386,7 @@ drawcon drawcon_inst(
     .my_dash_cd(dash_cd),
     .two_dash_cd(twodash_cd),
     .map(map),
-    .dim(pause || round_cd != 0)
+    .dim(pause)
 );
 vga vga_inst(
     .clk(pixclk),
