@@ -76,14 +76,23 @@ module top (
         player <= pl1;
     end
     
-    reg pause_s = 1'b1;
-    always @(posedge clk) begin
-        if (bt2[0]) pause_s = ~pause_s;
-    end
+
     // Send a frame every 1 ms (50,000 clocks)
     reg [15:0] timer = 0;
     always @(posedge clk)
         timer <= (timer == 49_999) ? 0 : timer + 1;
+
+    // pause toggle: BTNC sampled every 16 ms (slower than any bounce), one flip per press
+    reg       pause_s = 1'b1;              // start paused
+    reg [3:0] ms      = 0;
+    reg       pb_q    = 0;
+    always @(posedge clk) if (timer == 0) begin   // once per 1 ms
+        ms <= ms + 1;
+        if (ms == 0) begin                         // every 16 ms
+            pb_q <= bt2[0];
+            if (bt2[0] && !pb_q) pause_s <= ~pause_s;
+        end
+    end
 
     rmii_tx tx (
         .clk     (clk),
