@@ -225,6 +225,20 @@ info_bar info_bar_inst (
 );
 
 
+// ---------------- pause menu (shown while dim = 1) ----------------
+// Fed the next pixel like the info bar; rgb and on are registered, so they
+// line up with curr_x.
+wire [11:0] menu_rgb;
+wire        menu_on;
+
+pause_menu pause_menu_inst (
+    .clk(pixclk),
+    .x  (nx),
+    .y  (curr_y),
+    .rgb(menu_rgb),
+    .on (menu_on)
+);
+
 // Opponent tint: blue channel -> red, red channel -> green and blue
 wire [11:0] my_blue = {my_pix[3:0],   my_pix[3:0],   my_pix[11:8]};    // {B, B, R}
 wire [11:0] two_red = {two_pix[11:8], two_pix[3:0],  two_pix[3:0]};    // {R, B, B}
@@ -247,6 +261,8 @@ end
 
 
 
-assign {draw_r, draw_g, draw_b} = dim ? ((out_rgb >> 1) & 12'h777) : out_rgb;   // half brightness
+// Paused: the menu at full brightness on top, everything else at half brightness
+wire [11:0] dimmed = (out_rgb >> 1) & 12'h777;
+assign {draw_r, draw_g, draw_b} = dim ? (menu_on ? menu_rgb : dimmed) : out_rgb;
 
 endmodule

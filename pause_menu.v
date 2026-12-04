@@ -1,0 +1,201 @@
+`timescale 1ns / 1ps
+//////////////////////////////////////////////////////////////////////////////////
+// Module Name: pause_menu
+// Description: Pause menu drawn in the middle of the screen: a "MENU" title
+//   and three big buttons (CONTINUE, START NEW GAME, EDIT MAP). Visual only,
+//   the buttons do nothing yet.
+//
+//   Style: bevelled stone buttons (light top-left edge, dark bottom-right edge,
+//   black outline) on the brown panel, to match the stone arena and the brown
+//   info bar. Each button has a round icon on the left showing the board button
+//   that picks it (up arrow = BTN UP, dot = BTN CENTER, down arrow = BTN DOWN),
+//   drawn like the font: white, chunky 4 px pixels, 2 px drop shadow. The label
+//   is centred in the space to its right.
+//
+//   Layout (screen pixels, centred on x = 720):
+//     panel    : x 400 - 1039, y 250 - 679, 6 px dark border
+//     title    : "MENU", 32 px tall, y 275
+//     buttons  : x 440 - 999 (560 x 80), tops at y 345, 455, 565
+//     icons    : 48 x 48 (12 x 12 font pixels), x 456 - 503, y = button top + 16
+//     labels   : centred on x = 752 (the middle of the space right of the icon)
+//
+//   Timing: same as info_bar. Give it the NEXT pixel (nx, curr_y); rgb and on
+//   are registered, so they come out one clock later, lined up with curr_x.
+//   Uses bar_text from info_bar.v; menu_icon is at the bottom of this file.
+//////////////////////////////////////////////////////////////////////////////////
+
+module pause_menu (
+    input             clk,
+    input      [10:0] x,          // pixel to draw next clock (pass nx)
+    input      [10:0] y,          // current line (pass curr_y)
+    output reg [11:0] rgb,        // menu colour, 1 clock late
+    output reg        on          // 1 where the menu covers the screen, 1 clock late
+);
+
+    // ---------- Colours (12-bit RGB) ----------
+    localparam [11:0] PANEL      = 12'hA50,   // brown panel (same as the info bar)
+                      PANEL_EDGE = 12'h310,   // dark brown panel border
+                      TITLE      = 12'hFE5,   // gold "MENU"
+                      TITLE_SH   = 12'h310,   // title shadow
+                      BTN_OUT    = 12'h111,   // button outline (near black)
+                      BTN_HI     = 12'hBBB,   // bevel: lit top and left edges
+                      BTN_FACE   = 12'h777,   // stone button face
+                      BTN_LO     = 12'h444,   // bevel: shaded bottom and right edges
+                      BTN_TEXT   = 12'hFFF,   // white label
+                      TEXT_SH    = 12'h333;   // label and icon shadow
+
+    // ---------- Layout ----------
+    localparam PX0 = 400, PX1 = 1040, PY0 = 250, PY1 = 680, PB = 6;   // panel + border
+    localparam BX0 = 440, BX1 = 1000, BH  = 80;                       // buttons
+    localparam BY0 = 345, BY1 = 455,  BY2 = 565;                      // button tops
+    localparam OL  = 2,   BV  = 4;                                    // outline, bevel width
+    localparam IX  = 456;                                             // icon left edge
+
+    // ---------- Panel ----------
+    wire panel    = (x >= PX0)      && (x < PX1)      && (y >= PY0)      && (y < PY1);
+    wire panel_in = (x >= PX0 + PB) && (x < PX1 - PB) && (y >= PY0 + PB) && (y < PY1 - PB);
+
+    // ---------- Buttons ----------
+    // The buttons never overlap, so work out which one this line is in and
+    // draw that one: ry = position inside it (0..79), btop = its top.
+    wire in_bx = (x >= BX0) && (x < BX1);
+    wire row0  = (y >= BY0) && (y < BY0 + BH);
+    wire row1  = (y >= BY1) && (y < BY1 + BH);
+    wire row2  = (y >= BY2) && (y < BY2 + BH);
+    wire btn   = in_bx && (row0 | row1 | row2);
+
+    wire [10:0] btop = row0 ? BY0 : row1 ? BY1 : BY2;
+    wire [10:0] rx   = x - BX0;          // 0 .. 559 inside the button
+    wire [10:0] ry   = y - btop;         // 0 .. 79  inside the button
+
+    wire b_out = btn && ((rx < OL) || (rx >= BX1 - BX0 - OL) || (ry < OL) || (ry >= BH - OL));
+    wire b_lo  = btn && ((rx >= BX1 - BX0 - OL - BV) || (ry >= BH - OL - BV));   // bottom / right
+    wire b_hi  = btn && ((rx < OL + BV) || (ry < OL + BV));                      // top / left
+
+    // ---------- Icons: same style as the text (white, 4 px pixels, 2 px shadow) ----------
+    wire g0_on, g1_on, g2_on, g0_sh, g1_sh, g2_sh;
+    menu_icon #(.X0(IX),     .Y0(BY0 + 16), .KIND(0)) m_g0   (.x(x), .y(y), .on(g0_on));   // up arrow
+    menu_icon #(.X0(IX),     .Y0(BY1 + 16), .KIND(1)) m_g1   (.x(x), .y(y), .on(g1_on));   // dot
+    menu_icon #(.X0(IX),     .Y0(BY2 + 16), .KIND(2)) m_g2   (.x(x), .y(y), .on(g2_on));   // down arrow
+    menu_icon #(.X0(IX + 2), .Y0(BY0 + 18), .KIND(0)) m_g0_s (.x(x), .y(y), .on(g0_sh));
+    menu_icon #(.X0(IX + 2), .Y0(BY1 + 18), .KIND(1)) m_g1_s (.x(x), .y(y), .on(g1_sh));
+    menu_icon #(.X0(IX + 2), .Y0(BY2 + 18), .KIND(2)) m_g2_s (.x(x), .y(y), .on(g2_sh));
+
+    // ---------- Text (32 px tall), each with a 2 px shadow ----------
+    // Labels are centred on x = 752: X0 = 752 - width / 2
+    wire title_on, t0_on, t1_on, t2_on;
+    wire title_sh, t0_sh, t1_sh, t2_sh;
+
+    bar_text #(.X0(656), .Y0(275),      .SH(2), .LEN(4))  m_title  (.str("MENU"),           .x(x), .y(y), .on(title_on));
+    bar_text #(.X0(624), .Y0(BY0 + 26), .SH(2), .LEN(8))  m_t0     (.str("CONTINUE"),       .x(x), .y(y), .on(t0_on));
+    bar_text #(.X0(528), .Y0(BY1 + 26), .SH(2), .LEN(14)) m_t1     (.str("START NEW GAME"), .x(x), .y(y), .on(t1_on));
+    bar_text #(.X0(624), .Y0(BY2 + 26), .SH(2), .LEN(8))  m_t2     (.str("EDIT MAP"),       .x(x), .y(y), .on(t2_on));
+
+    bar_text #(.X0(658), .Y0(277),      .SH(2), .LEN(4))  m_title_s(.str("MENU"),           .x(x), .y(y), .on(title_sh));
+    bar_text #(.X0(626), .Y0(BY0 + 28), .SH(2), .LEN(8))  m_t0_s   (.str("CONTINUE"),       .x(x), .y(y), .on(t0_sh));
+    bar_text #(.X0(530), .Y0(BY1 + 28), .SH(2), .LEN(14)) m_t1_s   (.str("START NEW GAME"), .x(x), .y(y), .on(t1_sh));
+    bar_text #(.X0(626), .Y0(BY2 + 28), .SH(2), .LEN(8))  m_t2_s   (.str("EDIT MAP"),       .x(x), .y(y), .on(t2_sh));
+
+    // ---------- Pick the colour (first match wins), register it ----------
+    always @(posedge clk) begin
+        on <= panel;
+
+        if      (title_on)                 rgb <= TITLE;
+        else if (title_sh)                 rgb <= TITLE_SH;
+        else if (b_out)                    rgb <= BTN_OUT;
+        else if (t0_on | t1_on | t2_on | g0_on | g1_on | g2_on) rgb <= BTN_TEXT;   // labels + icons
+        else if (t0_sh | t1_sh | t2_sh | g0_sh | g1_sh | g2_sh) rgb <= TEXT_SH;    // their shadows
+        else if (b_lo)                     rgb <= BTN_LO;
+        else if (b_hi)                     rgb <= BTN_HI;
+        else if (btn)                      rgb <= BTN_FACE;
+        else if (panel_in)                 rgb <= PANEL;
+        else                               rgb <= PANEL_EDGE;   // panel border
+    end
+
+endmodule
+
+
+//////////////////////////////////////////////////////////////////////////////////
+// menu_icon: one 48 x 48 icon drawn like the font: a 12 x 12 drawing, each
+//   pixel 4 x 4 (the same size as the 32 px text's pixels).
+//   KIND 0 = ring + up arrow, 1 = ring + dot, 2 = ring + down arrow.
+//////////////////////////////////////////////////////////////////////////////////
+module menu_icon #(
+    parameter X0   = 0,
+    parameter Y0   = 0,
+    parameter KIND = 0
+)(
+    input  [10:0] x,
+    input  [10:0] y,
+    output        on
+);
+    wire inside = (x >= X0) && (x < X0 + 48) && (y >= Y0) && (y < Y0 + 48);
+
+    wire [10:0] rx  = x - X0;
+    wire [10:0] ry  = y - Y0;
+    wire [3:0]  col = rx[5:2];          // divide by 4: 0 .. 11
+    wire [3:0]  row = ry[5:2];
+
+    function [11:0] up_row;
+        input [3:0] r;
+        case (r)
+            4'd0 : up_row = 12'b000011110000;
+            4'd1 : up_row = 12'b001100001100;
+            4'd2 : up_row = 12'b010000000010;
+            4'd3 : up_row = 12'b010001100010;
+            4'd4 : up_row = 12'b100011110001;
+            4'd5 : up_row = 12'b100111111001;
+            4'd6 : up_row = 12'b100001100001;
+            4'd7 : up_row = 12'b100001100001;
+            4'd8 : up_row = 12'b010001100010;
+            4'd9 : up_row = 12'b010000000010;
+            4'd10: up_row = 12'b001100001100;
+            4'd11: up_row = 12'b000011110000;
+            default: up_row = 12'd0;
+        endcase
+    endfunction
+
+    function [11:0] dot_row;
+        input [3:0] r;
+        case (r)
+            4'd0 : dot_row = 12'b000011110000;
+            4'd1 : dot_row = 12'b001100001100;
+            4'd2 : dot_row = 12'b010000000010;
+            4'd3 : dot_row = 12'b010000000010;
+            4'd4 : dot_row = 12'b100001100001;
+            4'd5 : dot_row = 12'b100011110001;
+            4'd6 : dot_row = 12'b100011110001;
+            4'd7 : dot_row = 12'b100001100001;
+            4'd8 : dot_row = 12'b010000000010;
+            4'd9 : dot_row = 12'b010000000010;
+            4'd10: dot_row = 12'b001100001100;
+            4'd11: dot_row = 12'b000011110000;
+            default: dot_row = 12'd0;
+        endcase
+    endfunction
+
+    function [11:0] down_row;
+        input [3:0] r;
+        case (r)
+            4'd0 : down_row = 12'b000011110000;
+            4'd1 : down_row = 12'b001100001100;
+            4'd2 : down_row = 12'b010000000010;
+            4'd3 : down_row = 12'b010001100010;
+            4'd4 : down_row = 12'b100001100001;
+            4'd5 : down_row = 12'b100001100001;
+            4'd6 : down_row = 12'b100111111001;
+            4'd7 : down_row = 12'b100011110001;
+            4'd8 : down_row = 12'b010001100010;
+            4'd9 : down_row = 12'b010000000010;
+            4'd10: down_row = 12'b001100001100;
+            4'd11: down_row = 12'b000011110000;
+            default: down_row = 12'd0;
+        endcase
+    endfunction
+
+    // KIND is a constant, so only one of the three tables is built
+    wire [11:0] line = (KIND == 0) ? up_row(row)  :
+                       (KIND == 1) ? dot_row(row) : down_row(row);
+
+    assign on = inside && line[4'd11 - col];   // bit 11 = left pixel
+endmodule
