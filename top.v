@@ -78,7 +78,7 @@ module top (
     
     reg pause_s = 1'b1;
     always @(posedge clk) begin
-        if (btn[0]) pause_s = ~pause_s;
+        if (bt2[0]) pause_s = ~pause_s;
     end
     // Send a frame every 1 ms (50,000 clocks)
     reg [15:0] timer = 0;
