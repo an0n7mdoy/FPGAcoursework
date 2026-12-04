@@ -126,6 +126,7 @@ localparam [4:0] LAVA_N      = 5'd30;       // refreshes per frame: 60 Hz / 30 =
 reg [10:0] prev_y;
 reg [4:0]  refresh_cnt = 5'd0;
 reg [4:0]  lava_f      = 5'd0;              // current frame, 0 .. LAVA_FRAMES-1
+reg        lava_back   = 1'b0;              // 0 = playing forwards, 1 = backwards
 wire       frame_start = (prev_y != 11'd0) && (curr_y == 11'd0);
 
 always @(posedge pixclk) begin
@@ -133,12 +134,25 @@ always @(posedge pixclk) begin
     if (frame_start) begin
         if (refresh_cnt == LAVA_N - 1) begin
             refresh_cnt <= 5'd0;
-            // 20 is not a power of 2, so wrap 19 -> 0 by hand
-            lava_f      <= (lava_f == LAVA_FRAMES - 1) ? 5'd0 : lava_f + 5'd1;
+            // ping-pong: 0,1,..,18,19,18,..,1,0,1,..  never jumps from 19 to 0
+            if (!lava_back) begin
+                if (lava_f == LAVA_FRAMES - 1) begin
+                    lava_back <= 1'b1;          // reached the last frame: turn round
+                    lava_f    <= lava_f - 5'd1;
+                end else
+                    lava_f    <= lava_f + 5'd1;
+            end else begin
+                if (lava_f == 5'd0) begin
+                    lava_back <= 1'b0;          // back at the first frame: turn round
+                    lava_f    <= 5'd1;
+                end else
+                    lava_f    <= lava_f - 5'd1;
+            end
         end else
             refresh_cnt <= refresh_cnt + 5'd1;
     end
 end
+
 
 // ---- ROM addresses (multiplies by constants done as shifts + adds) ----
 // x80 = <<6 + <<4
