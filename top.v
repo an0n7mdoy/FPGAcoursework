@@ -143,7 +143,7 @@ module top (
     game_top game (
         .pixclk(pixclk),
         .clk(CLK100MHZ),
-        .rst(rst),
+        .rst(rst && ETH_RSTN),
         .player(player),
         .btn(bt2),
         .blkhit(blkhit),

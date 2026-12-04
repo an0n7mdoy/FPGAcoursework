@@ -251,6 +251,7 @@ wire wall_dg = (t_dg  == T_SPIKE);
 always @(posedge clk) begin
     if (!rst) begin
         score <= 0; lives <= 2'd3; round_cd <= 0; armed <= 0;
+        blklives <= 2'd3; blkscore <= 3'd0;          // so the first frames don't say "0 lives"
     end else begin
         if (tick) begin
             if (round_cd != 0) begin
@@ -258,7 +259,7 @@ always @(posedge clk) begin
                 blkhit   <= 0;                        // don't let the frozen hit/dash leak into the next round
                 blkdash_cd  <= 0;
             end
-            else if (round_over && armed) begin
+            else if (lives == 0 || (twolives == 0 && armed)) begin
                 round_cd <= 7'd120;                   // 2 s pause, marbles frozen
                 armed    <= 0;
                 if (lives != 0) score <= score + 1;   // they ran out and I didn't; both at 0 = draw
