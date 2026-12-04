@@ -56,7 +56,7 @@ module top (
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
     reg [15:0] rst_count = 0;
-    reg twopause;
+    reg twopause = 1'b0;
     always @(posedge clk)
         if (!locked) begin
             rst_count <= 0;
@@ -83,14 +83,14 @@ module top (
         timer <= (timer == 49_999) ? 0 : timer + 1;
 
     // pause toggle: BTNC sampled every 16 ms (slower than any bounce), one flip per press
-    reg       pause_s = 1'b1;              // start paused
+    reg       pause_s = 1'b0;              // my toggle bit: flips on every press
     reg [3:0] ms      = 0;
     reg       pb_q    = 0;
     always @(posedge clk) if (timer == 0) begin   // once per 1 ms
         ms <= ms + 1;
         if (ms == 0) begin                         // every 16 ms
             pb_q <= bt2[2];
-            if (bt2[2] && !pb_q && ~twopause) pause_s <= ~pause_s;
+           if (bt2[2] && !pb_q) pause_s <= ~pause_s;
         end
     end
 
@@ -183,7 +183,7 @@ module top (
         .mrow(mrow),
         .mcol(mcol),
         .mchange(mchange),
-        .pause(pause_s || twopause)
+        .pause(~(pause_s ^ twopause))
     );
     
     seg7_hex display (
