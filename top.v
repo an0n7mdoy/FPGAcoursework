@@ -1,3 +1,4 @@
+`timescale 1ns / 1ps
 // top.v - two-board Ethernet link test (same bitstream on both boards).
 //   7-seg left 4   = good frames received (hex)
 //   7-seg right 4  = bad frames received (hex)
@@ -6,7 +7,6 @@ module top (
     input [4:0] btn,
     input rst,
     input sw,
-    input pausesw,
     output [3:0] pix_r,
     output [3:0] pix_g,
     output [3:0] pix_b,
@@ -68,17 +68,18 @@ module top (
 
     // Synchronise the switches to clk
     reg [4:0] bt1 = 0, bt2 = 0;
-    reg pl1, player, ps1, pause_s;
+    reg pl1, player;
     always @(posedge clk) begin
         bt1 <= btn;
         bt2 <= bt1;
         pl1 <= sw;
         player <= pl1;
-        ps1     <= pausesw;
-        pause_s <= ps1;
     end
     
-    
+    reg pause_s = 1'b1;
+    always @(posedge clk) begin
+        if (btn[0]) pause_s = ~pause_s;
+    end
     // Send a frame every 1 ms (50,000 clocks)
     reg [15:0] timer = 0;
     always @(posedge clk)

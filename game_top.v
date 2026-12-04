@@ -270,7 +270,7 @@ always @(posedge clk) begin
         if (new_round)                   lives <= 2'd3;
         else if (in_lava && inv_cd == 0) lives <= 0;
     end
-    if (!rst || btn[0] || in_lava || new_round) begin
+    if (!rst || in_lava || new_round) begin
         pos_x <= player ? 24'sd314880 : 24'sd51200;   // 1230 / 200 px
         pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
