@@ -48,7 +48,8 @@ module game_top #(
     //map changing
     input [3:0] mrow,
     input [4:0] mcol,
-    input mchange
+    input mchange,
+    input pause
     );
 
 reg [1:0] lives = 2'd3;
@@ -113,7 +114,7 @@ end
 wire [7:0] idx = mrow * 5'd18 + mcol;
 reg changing_q;
 always @(posedge clk) begin
-    if (tick) begin 
+    if (tick && pause) begin 
         changing_q <= mchange;
         if (mchange && !changing_q && mrow < 4'd10 && mcol < 5'd18)   // one step per press, ignore out-of-range
             map[{idx, 1'b0} +: 2] <= map[{idx, 1'b0} +: 2] + 2'd1;   // . → # → L → W → .
@@ -181,7 +182,7 @@ localparam signed [23:0] X_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] X_MAX  = 24'sd359936;  // 1430-24 px
 localparam signed [23:0] Y_MIN  = 24'sd31744;   // 100+24 px
 localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
-localparam signed [27:0] DASH2  = 28'sd10240000;// 3200²
+localparam signed [27:0] DASH2  = 28'sd12960000;// 3600²
 
 // friction ~0.94 (15/16 = 0.9375); snap to zero at very low speed
 function signed [23:0] fric;
@@ -230,8 +231,8 @@ wire [10:0] ahead_x = blkpos_x + vel_x[18:8];   // centre next tick (wraps mod 2
 wire [10:0] ahead_y = blkpos_y + vel_y[18:8];
 wire [10:0] probe_x = vel_x[23] ? ahead_x - 11'd25 : ahead_x + 11'd25;
 wire [10:0] probe_y = vel_y[23] ? ahead_y - 11'd25 : ahead_y + 11'd25;
-wire [10:0] dprobe_x =  ahead_x - 11'd18;
-wire [10:0] dprobe_y = ahead_y - 11'd18;
+wire [10:0] dprobe_x = vel_x[23] ? ahead_x - 11'd18 : ahead_x + 11'd18;
+wire [10:0] dprobe_y = vel_y[23] ? ahead_y - 11'd18 : ahead_y + 11'd18;
 
 wire [1:0] t_mid, t_x, t_y, t_dg;
 tile_map map_mid (.clk(clk), .px(blkpos_x), .py(blkpos_y), .tile_type(t_mid), .in_map(), .u(), .v(), .map(map));
@@ -276,7 +277,7 @@ always @(posedge clk) begin
         dash_prev <= 0;  
         dash_cd <= 0;
         inv_cd <= 0;
-    end else if (tick && round_cd == 0) begin
+    end else if (tick && round_cd == 0 && ~pause) begin
     
         dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // new press only
         dash_prev <= btn[2];
@@ -379,7 +380,8 @@ drawcon drawcon_inst(
     .two_score(twoscore),
     .my_dash_cd(dash_cd),
     .two_dash_cd(twodash_cd),
-    .map(map)
+    .map(map),
+    .dim(pause)
 );
 vga vga_inst(
     .clk(pixclk),

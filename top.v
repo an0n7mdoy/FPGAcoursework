@@ -6,6 +6,7 @@ module top (
     input [4:0] btn,
     input rst,
     input sw,
+    input pausesw,
     output [3:0] pix_r,
     output [3:0] pix_g,
     output [3:0] pix_b,
@@ -45,9 +46,9 @@ module top (
     reg [7:0] twodash_cd;
     wire [7:0] blkdash_cd;
     reg [1:0] twolives = 2'd3;    
-    wire [1:0] blklives = 2'd3;
-    reg [2:0] twoscore = 3'd0;
-    wire [2:0] blkscore = 3'd0;
+    wire [1:0] blklives;
+    reg [2:0] twoscore;
+    wire [2:0] blkscore;
     reg [3:0] mrow;
     reg [4:0] mcol;
     reg mchange = 1'b0;
@@ -55,6 +56,7 @@ module top (
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
     reg [15:0] rst_count = 0;
+    reg twopause;
     always @(posedge clk)
         if (!locked) begin
             rst_count <= 0;
@@ -66,12 +68,14 @@ module top (
 
     // Synchronise the switches to clk
     reg [4:0] bt1 = 0, bt2 = 0;
-    reg pl1, player;
+    reg pl1, player, ps1, pause_s;
     always @(posedge clk) begin
         bt1 <= btn;
         bt2 <= bt1;
         pl1 <= sw;
         player <= pl1;
+        ps1     <= pausesw;
+        pause_s <= ps1;
     end
     
     
@@ -83,8 +87,8 @@ module top (
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
-        // 284 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({274'd0, (player ? {mchange, mrow, mcol} : 10'b0), blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
+        .payload ({273'd0, (player ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -109,16 +113,18 @@ module top (
             if      (bt2[3]) begin mrow <= 4'd4; mcol <= 5'd10; end   // BTNR: row 4, col 10
             else if (bt2[4]) begin mrow <= 4'd2; mcol <= 5'd8;  end   // BTND: row 2, col 8
         end else if (ok) begin
-            mchange <= rx_payload[93];
-            mrow    <= rx_payload[92:89];
-            mcol    <= rx_payload[88:84];
+            mchange <= rx_payload[94];
+            mrow    <= rx_payload[93:90];
+            mcol    <= rx_payload[89:85];
         end
     end
     always @(posedge clk) begin
-        if (!ETH_RSTN) begin                // start counting from 0 once the link is up
+        if (!ETH_RSTN) begin
             good_count <= 0;
             bad_count  <= 0;
         end else begin
+            if (ok) begin
+                twopause   <= rx_payload[84];
                 twoscore   <= rx_payload[83:81];
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
@@ -132,6 +138,7 @@ module top (
                 bad_count <= bad_count + 1;
         end
     end
+    
     
     game_top game (
         .pixclk(pixclk),
@@ -165,7 +172,8 @@ module top (
         .ACL_CSN(ACL_CSN),
         .mrow(mrow),
         .mcol(mcol),
-        .mchange(mchange)
+        .mchange(mchange),
+        .pause(pause_s || twopause)
     );
     
     seg7_hex display (
