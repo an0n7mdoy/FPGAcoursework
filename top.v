@@ -143,16 +143,17 @@ module top (
         .payload (rx_payload)
     );
     
-    keypad_test keys (
-        .clk(clk),
-        .JD_SCK(JD_SCK),
-        .JD_SER(JD_SER),
-        .JD_RCLK(JD_RCLK),
-        .JD_LOAD(JD_LOAD),
-        .JD_MISO(JD_MISO),
-        .any(mchangebtn),
-        .row(mrowbtn),
-        .col(mcolbtn)
+    map_scanner keys (
+        .clk (clk),            // the 50 MHz clk_wiz output, same as before
+        .sck (JD_SCK),
+        .ser (JD_SER),
+        .rclk(JD_RCLK),
+        .load(JD_LOAD),
+        .miso(JD_MISO),
+        .any (mchangebtn),
+        .row (mrowbtn),        // already [3:0]
+        .col (mcolbtn),        // already [4:0]
+        .keys()                // 180-bit debug output, leave unconnected
     );
 
     reg [15:0] good_count = 0, bad_count = 0;

@@ -274,7 +274,7 @@ wire [1:0] win = (score    == WIN_SCORE) ? (player ? 2'd2 : 2'd1) :
                  (twoscore == WIN_SCORE) ? (player ? 2'd1 : 2'd2) : 2'd0;
 always @(posedge clk) begin
 
-    if (!rst || ng) begin
+    if (!rst || ng || map_edit) begin
         score <= 0; lives <= 2'd3; round_cd <= 7'd120; armed <= 0;
         blklives <= 2'd3; blkscore <= 3'd0;          // so the first frames don't say "0 lives"
     end else begin
@@ -293,12 +293,12 @@ always @(posedge clk) begin
             blkscore <= score;
         end
         if (new_round) begin
-            lives <= 2'd3;
+            lives <= 2'd3; 
             if (win != 0) score <= 3'd0;
         end
         else if (in_lava && inv_cd == 0) lives <= 0;
     end
-    if (!rst || in_lava || new_round || ng) begin
+    if (!rst || in_lava || new_round || ng || map_edit) begin
         pos_x <= player ? 24'sd314880 : 24'sd51200;   // 1230 / 200 px
         pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
