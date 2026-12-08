@@ -24,7 +24,9 @@ module top (
     input  ACL_MISO,
     output ACL_MOSI,
     output ACL_SCLK,
-    output ACL_CSN
+    output ACL_CSN,
+    output wire       JD_SCK, JD_SER, JD_RCLK, JD_LOAD,
+    input  wire       JD_MISO
 );
     // Clocking Wizard IP: clk_out1 = 50 MHz, clk_out2 = 50 MHz at 45 deg (to the PHY)
     wire clk, locked, pixclk;
@@ -49,9 +51,8 @@ module top (
     wire [1:0] blklives;
     reg [2:0] twoscore;
     wire [2:0] blkscore;
-    reg [3:0] mrow;
-    reg [4:0] mcol;
-    reg mchange = 1'b0;
+    
+    
     // Hold the PHY in reset until the clocks are stable, then 1 ms more.
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
@@ -93,7 +94,12 @@ module top (
            if (bt2[2] && !pb_q) pause_s <= ~pause_s;
         end
     end
-
+    wire mchangebtn;
+    reg mchange;
+    wire [3:0] mrowbtn;
+    wire [4:0] mcolbtn;
+    reg [3:0] mrow;
+    reg [4:0] mcol;
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
@@ -115,13 +121,25 @@ module top (
         .bad     (bad),
         .payload (rx_payload)
     );
+    
 
+    keypad_test keys (
+        .clk(clk),
+        .JD_SCK(JD_SCK),
+        .JD_SER(JD_SER),
+        .JD_RCLK(JD_RCLK),
+        .JD_LOAD(JD_LOAD),
+        .JD_MISO(JD_MISO),
+        .any(mchangebtn),
+        .row(mrowbtn),
+        .col(mcolbtn)
+    );
     reg [15:0] good_count = 0, bad_count = 0;
     always @(posedge clk) begin
         if (player) begin
-            mchange <= bt2[3] | bt2[4];
-            if      (bt2[3]) begin mrow <= 4'd4; mcol <= 5'd10; end   // BTNR: row 4, col 10
-            else if (bt2[4]) begin mrow <= 4'd2; mcol <= 5'd8;  end   // BTND: row 2, col 8
+            mchange <= mchangebtn;
+            mrow <= mrowbtn;
+            mcol <= mcolbtn;
         end else if (ok) begin
             mchange <= rx_payload[94];
             mrow    <= rx_payload[93:90];

@@ -215,7 +215,7 @@ reg [5:0] inv_cd;
 reg [6:0] round_cd;                                  // pause between rounds, in ticks
 reg        armed;                                     // round_over must clear before the next round can end
 wire round_over = (lives == 0) || (twolives == 0);
-wire new_round  = tick && (round_cd == 7'd1);         // last tick of the pause
+wire new_round  = tick && (round_cd == 7'd119);         // first tick of the pause
 
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy;
