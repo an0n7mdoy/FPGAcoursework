@@ -5,13 +5,15 @@
 //
 //   Layout (x ranges in screen pixels):
 //     24  - 440  : "MARBLE CLASH" (32 px tall, gold, drop shadow)
+//                  every 6 s a small marble rolls along under it (y 49 - 63)
+//                  and each letter hops up as the marble passes
 //                  group IDs underneath (16 px tall)
 //     456 - 457  : divider
 //     488 - 1016 : P1  hearts  score  hearts  P2   (centred on x = 752)
 //                  dash bar  "FIRST TO 5"  dash bar underneath
 //     1040 - 1041: divider
 //     1096 - 1384: button controls, 32 x 32 icons with the button name under each
-//                  pause (LEFT)   dash (CENTER)   settings (UP)
+//                  pause (UP)   dash (LEFT)   settings (RIGHT)
 //     y 96 - 99  : dark line separating the bar from the arena
 //
 //   Timing: like the tile ROMs, give it the NEXT pixel (nx, curr_y). The colour
@@ -52,7 +54,10 @@ module info_bar (
                       ICON       = 12'hFFF, // icon main shape (white)
                       ICON_ACC   = 12'hFE5, // icon details (light yellow)
                       ICON_DIM   = 12'hFDB, // pause frame (peach)
-                      KEY_COL    = 12'hFEC; // button names under the icons
+                      KEY_COL    = 12'hFEC, // button names under the icons
+                      MARBLE_A   = 12'h4AF, // title marble: light checker squares
+                      MARBLE_B   = 12'h27C, // title marble: dark checker squares
+                      MARBLE_HI  = 12'hFFF; // title marble: shine
 
     // ---------- Layout ----------
     // Centre block, symmetric about x = 752 (the middle of the score)
@@ -61,6 +66,58 @@ module info_bar (
     localparam SC_X  = 704;                              // score "P1:P2" (96 px wide)
     // Control icons: column centres 1112, 1240, 1368
     localparam I1_X  = 1096,  I2_X  = 1224,  I3_X = 1352;
+
+    // ---------- Title animation: marble roll ----------
+    // A frame starts when y drops back to 0 (vga holds curr_y at 0 in the
+    // vertical blanking), the same trick drawcon uses for the lava.
+    // anim counts frames 0 .. 359 (6 s). For anim 0 .. 94 (about 1.6 s) the
+    // marble rolls from x = 0 to x = 470, 5 px per frame; the rest is a pause.
+    reg [10:0] prev_y = 11'd0;
+    reg [8:0]  anim   = 9'd0;
+    always @(posedge clk) begin
+        prev_y <= y;
+        if (prev_y != 11'd0 && y == 11'd0)
+            anim <= (anim == 9'd359) ? 9'd0 : anim + 9'd1;
+    end
+
+    wire        rolling = (anim < 9'd95);
+    wire [10:0] m_cx    = ({2'd0, anim} << 2) + {2'd0, anim};   // marble centre x = anim * 5
+    localparam  M_CY    = 56;                                   // marble centre y (radius 7)
+
+    // The marble: a 15 px circle, blue checker that slides backwards as it
+    // moves (looks like rolling), with a 2-pixel shine. Clipped at the divider.
+    wire signed [11:0] m_dx = $signed({1'b0, x}) - $signed({1'b0, m_cx});
+    wire signed [11:0] m_dy = $signed({1'b0, y}) - 12'sd56;
+    wire [11:0] m_ax = m_dx[11] ? -m_dx : m_dx;                 // |dx|
+    wire [11:0] m_ay = m_dy[11] ? -m_dy : m_dy;                 // |dy|
+    wire        m_near = (m_ax <= 12'd7) && (m_ay <= 12'd7);
+    wire [6:0]  m_d2   = m_ax[2:0] * m_ax[2:0] + m_ay[2:0] * m_ay[2:0];
+    wire        m_on   = rolling && m_near && (m_d2 <= 7'd49) && (x < 11'd456);
+    wire [11:0] m_u    = m_dx - $signed({1'b0, m_cx});         // pattern moves against the motion
+    wire        m_chk  = m_u[2] ^ m_dy[2];                      // 4 px checker squares
+    wire        m_hi   = m_on && (m_dy == -12'sd3) && (m_dx == -12'sd2 || m_dx == -12'sd1);
+
+    // ---------- Title: 12 single letters, each with its own hop ----------
+    // Letter i sits at x = 24 + 32 i (centre 40 + 32 i). The closer the marble
+    // is, the higher it hops: within 8 px -> 6 px, 14 px -> 4 px, 20 px -> 2 px.
+    // Feeding the letter y + hop draws it hop pixels higher. The shadow hops too.
+    localparam [95:0] TITLE_STR = "MARBLE CLASH";
+    wire [11:0] t_on, ts_on;
+    genvar i;
+    generate
+        for (i = 0; i < 12; i = i + 1) begin : g_title
+            wire [10:0] lc  = 11'd40 + 11'd32 * i;                    // centre x of letter i
+            wire [10:0] d   = (m_cx > lc) ? (m_cx - lc) : (lc - m_cx);
+            wire [10:0] hop = !rolling     ? 11'd0 :
+                              (d < 11'd8)  ? 11'd6 :
+                              (d < 11'd14) ? 11'd4 :
+                              (d < 11'd20) ? 11'd2 : 11'd0;
+            bar_text #(.X0(24 + 32 * i), .Y0(16), .SH(2), .LEN(1)) t_letter
+                (.str(TITLE_STR[(11 - i) * 8 +: 8]), .x(x), .y(y + hop), .on(t_on[i]));
+            bar_text #(.X0(28 + 32 * i), .Y0(20), .SH(2), .LEN(1)) t_letter_s   // 4 px down-right
+                (.str(TITLE_STR[(11 - i) * 8 +: 8]), .x(x), .y(y + hop), .on(ts_on[i]));
+        end
+    endgenerate
 
     // ---------- Text ----------
     // SH = scale shift: each font pixel is 2^SH screen pixels.
@@ -75,8 +132,8 @@ module info_bar (
     wire k_left_on, k_centre_on, k_up_on;
 
     // One line of text each: top-left corner, size, number of characters, the text
-    bar_text #(.X0(24),   .Y0(16), .SH(2), .LEN(12)) t_title  (.str("MARBLE CLASH"),               .x(x), .y(y), .on(title_on));
-    bar_text #(.X0(28),   .Y0(20), .SH(2), .LEN(12)) t_shadow (.str("MARBLE CLASH"),               .x(x), .y(y), .on(shadow_on)); // 4 px down-right
+    assign title_on  = |t_on;     // the title is now drawn letter by letter above
+    assign shadow_on = |ts_on;
     bar_text #(.X0(24),   .Y0(66), .SH(1), .LEN(26)) t_ids    (.str("U5682707 U5758580 U5621825"), .x(x), .y(y), .on(ids_on));
     bar_text #(.X0(SC_X), .Y0(18), .SH(2), .LEN(3))  t_score  (.str(score_str),                    .x(x), .y(y), .on(score_on));
     bar_text #(.X0(672),  .Y0(66), .SH(1), .LEN(10)) t_best   (.str("FIRST TO 5"),                 .x(x), .y(y), .on(best_on));
@@ -156,6 +213,8 @@ module info_bar (
     always @(posedge clk) begin
         if      (accent_on)              rgb <= ACCENT;
         else if (div_on)                 rgb <= DIV;
+        else if (m_hi)                   rgb <= MARBLE_HI;   // title marble
+        else if (m_on)                   rgb <= m_chk ? MARBLE_A : MARBLE_B;
         else if (title_on)               rgb <= TITLE;
         else if (shadow_on)              rgb <= SHADOW;
         else if (ids_on)                 rgb <= ID_COL;
