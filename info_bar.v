@@ -87,9 +87,9 @@ module info_bar (
     bar_text #(.X0(P1_X + 2), .Y0(20), .SH(2), .LEN(2)) t_p1_s    (.str("P1"),      .x(x), .y(y), .on(p1_sh));
     bar_text #(.X0(P2_X + 2), .Y0(20), .SH(2), .LEN(2)) t_p2_s    (.str("P2"),      .x(x), .y(y), .on(p2_sh));
     // Button names, centred under their icons
-    bar_text #(.X0(1080), .Y0(66), .SH(1), .LEN(4))  t_k_left (.str("LEFT"),                       .x(x), .y(y), .on(k_left_on));
-    bar_text #(.X0(1192), .Y0(66), .SH(1), .LEN(6))  t_k_cent (.str("CENTER"),                     .x(x), .y(y), .on(k_centre_on));
-    bar_text #(.X0(1352), .Y0(66), .SH(1), .LEN(2))  t_k_up   (.str("UP"),                         .x(x), .y(y), .on(k_up_on));
+    bar_text #(.X0(1096), .Y0(66), .SH(1), .LEN(2))  t_k_left (.str("UP"),    .x(x), .y(y), .on(k_left_on));
+    bar_text #(.X0(1208), .Y0(66), .SH(1), .LEN(4))  t_k_cent (.str("LEFT"),  .x(x), .y(y), .on(k_centre_on));
+    bar_text #(.X0(1328), .Y0(66), .SH(1), .LEN(5))  t_k_up   (.str("RIGHT"), .x(x), .y(y), .on(k_up_on));
 
     // ---------- Hearts (32 x 32 each) ----------
     wire [5:0] h_on, h_hi;

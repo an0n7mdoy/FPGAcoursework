@@ -23,7 +23,8 @@ module drawcon #(
     input [7:0] my_dash_cd,
     input [7:0] two_dash_cd,
     input [359:0] map,
-    input dim
+    input dim,
+    input map_edit
 );
 
 // ---------------- sprite addressing ----------------
@@ -122,7 +123,7 @@ tile_map tile_map_inst (
 // vga.v holds curr_y at 0 during vertical blanking, so curr_y falling back
 // to 0 happens once per frame, right after the last visible line.
 localparam [4:0] LAVA_FRAMES = 5'd20;       // frames stacked in LAVA.coe (80 x 1600)
-localparam [4:0] LAVA_N      = 5'd30;       // refreshes per frame: 60 Hz / 30 = 2 frames a second
+localparam [4:0] LAVA_N      = 5'd10;       // refreshes per frame: 60 Hz / 10 = 6 frames a second
 
 reg [10:0] prev_y;
 reg [4:0]  refresh_cnt = 5'd0;
@@ -239,6 +240,24 @@ pause_menu pause_menu_inst (
     .on (menu_on)
 );
 
+// ---------------- map-config message ----------------
+// "PRESS BUTTON DOWN TO EXIT", 32 px white text on a half-transparent dark band
+// across the middle of the arena. Text: 25 characters x 32 px = 800 px, centred
+// on x = 720. Band: x 296 - 1143, y 460 - 539 (it leaves the marbles' start
+// positions at x 200 and 1230 visible).
+// Fed the next pixel like the info bar, then registered, so it lines up with curr_x.
+wire msg_txt, msg_sh;
+bar_text #(.X0(320), .Y0(484), .SH(2), .LEN(25)) t_msg   (.str("PRESS BUTTON DOWN TO EXIT"), .x(nx), .y(curr_y), .on(msg_txt));
+bar_text #(.X0(322), .Y0(486), .SH(2), .LEN(25)) t_msg_s (.str("PRESS BUTTON DOWN TO EXIT"), .x(nx), .y(curr_y), .on(msg_sh));   // 2 px shadow
+wire msg_box = (nx >= 11'd296) && (nx < 11'd1144) && (curr_y >= 11'd460) && (curr_y < 11'd540);
+
+reg msg_txt_q = 1'b0, msg_sh_q = 1'b0, msg_box_q = 1'b0;
+always @(posedge pixclk) begin
+    msg_txt_q <= msg_txt;
+    msg_sh_q  <= msg_sh;
+    msg_box_q <= msg_box;
+end
+
 // Opponent tint: blue channel -> red, red channel -> green and blue
 wire [11:0] my_blue = {my_pix[3:0],   my_pix[3:0],   my_pix[11:8]};    // {B, B, R}
 wire [11:0] two_red = {two_pix[11:8], two_pix[3:0],  two_pix[3:0]};    // {R, B, B}
@@ -262,7 +281,13 @@ end
 
 
 // Paused: the menu at full brightness on top, everything else at half brightness
-wire [11:0] dimmed = (out_rgb >> 1) & 12'h777;
-assign {draw_r, draw_g, draw_b} = dim ? (menu_on ? menu_rgb : dimmed) : out_rgb;
+// half brightness of the picture underneath: used for the pause dimming and the message band
+wire [11:0] dimmed  = (out_rgb >> 1) & 12'h777;
+wire [11:0] msg_rgb = msg_txt_q ? 12'hFFF :        // white text
+                      msg_sh_q  ? 12'h000 :        // text shadow
+                                  dimmed;          // see-through dark band
+
+assign {draw_r, draw_g, draw_b} = (map_edit && msg_box_q) ? msg_rgb :
+                                  dim ? (menu_on ? menu_rgb : dimmed) : out_rgb;
 
 endmodule

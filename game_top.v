@@ -49,8 +49,10 @@ module game_top #(
     input [3:0] mrow,
     input [4:0] mcol,
     input mchange,
-    input pause
-    );
+    input pause,
+    input newgame,
+    input map_edit 
+);
 
 reg [1:0] lives = 2'd3;
 reg [2:0] score = 3'd0;
@@ -114,12 +116,24 @@ end
 wire [7:0] idx = mrow * 5'd18 + mcol;
 reg changing_q;
 always @(posedge clk) begin
-    if (tick && pause) begin 
+    if (tick && map_edit ) begin 
         changing_q <= mchange;
         if (mchange && !changing_q && mrow < 4'd10 && mcol < 5'd18)   // one step per press, ignore out-of-range
             map[{idx, 1'b0} +: 2] <= map[{idx, 1'b0} +: 2] + 2'd1;   // . → # → L → W → .
     end
 end
+
+// START NEW GAME: newgame flips once per press. Sync it to clk, then turn each flip into a 1-clock pulse.
+(* ASYNC_REG = "TRUE" *) reg ng_s1 = 1'b0, ng_s2 = 1'b0;
+reg ng_s3 = 1'b0;
+always @(posedge clk) begin
+    ng_s1 <= newgame;
+    ng_s2 <= ng_s1;
+    ng_s3 <= ng_s2;
+end
+wire ng = ng_s2 ^ ng_s3;
+
+
 //------------------------------------------------------------------
 // Tilt -> acceleration
 //   deadzone 3 counts (~3 deg), saturates at 48 counts (~48 deg).
@@ -139,13 +153,15 @@ function signed [8:0] shape;
     end
 endfunction
 
-// Calibration: hold the board flat and still, press BTNU to store the zero point
+// Calibration: hold the board flat and still, press BTNR to store the zero point
 reg signed [7:0] off_x = 8'sd0, off_y = 8'sd0;
+reg r_prev = 1'b0;
 always @(posedge clk) begin
+    r_prev <= btn[3];
     if (!rst) begin
         off_x <= 8'sd0;
         off_y <= 8'sd0;
-    end else if (btn[1]) begin          // btn[1] = BTNU
+    end else if (btn[3] && !r_prev && !pause) begin   // btn[3] = BTNR
         off_x <= acl_x;
         off_y <= acl_y;
     end
@@ -215,7 +231,7 @@ reg [5:0] inv_cd;
 reg [6:0] round_cd;                                  // pause between rounds, in ticks
 reg        armed;                                     // round_over must clear before the next round can end
 wire round_over = (lives == 0) || (twolives == 0);
-wire new_round  = tick && (round_cd == 7'd119);         // first tick of the pause
+wire new_round  = tick && (round_cd == 7'd119);         // 1st tick of the pause
 
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy;
@@ -258,8 +274,8 @@ wire [1:0] win = (score    == WIN_SCORE) ? (player ? 2'd2 : 2'd1) :
                  (twoscore == WIN_SCORE) ? (player ? 2'd1 : 2'd2) : 2'd0;
 always @(posedge clk) begin
 
-    if (!rst) begin
-        score <= 0; lives <= 2'd3; round_cd <= 0; armed <= 0;
+    if (!rst || ng) begin
+        score <= 0; lives <= 2'd3; round_cd <= 7'd120; armed <= 0;
         blklives <= 2'd3; blkscore <= 3'd0;          // so the first frames don't say "0 lives"
     end else begin
         if (tick) begin
@@ -282,18 +298,18 @@ always @(posedge clk) begin
         end
         else if (in_lava && inv_cd == 0) lives <= 0;
     end
-    if (!rst || in_lava || new_round) begin
+    if (!rst || in_lava || new_round || ng) begin
         pos_x <= player ? 24'sd314880 : 24'sd51200;   // 1230 / 200 px
         pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
         vel_y <= 24'sd0;
-        dash_prev <= 0;  
+        dash_prev <= 1;  
         dash_cd <= 0;
         inv_cd <= 0;
     end else if (tick && round_cd == 0 && ~pause) begin
     
-        dash = btn[0] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // new press only
-        dash_prev <= btn[0];
+        dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // BTNL, new press only
+        dash_prev <= btn[2];
         if (dash)              dash_cd <= 8'd180;
         else if (dash_cd != 0) dash_cd <= dash_cd - 1;
 
@@ -367,13 +383,20 @@ end
 assign blkpos_x = pos_x[18:8];
 assign blkpos_y = pos_y[18:8];
 
+// While the map is being configured, draw both marbles at their start positions
+// (P1 at 200, 500 and P2 at 1230, 500) so you can see where they will spawn.
+// Only the picture changes: the real positions are untouched, so CONTINUE
+// carries on from where the marbles actually were.
+wire [10:0] my_start_x  = player ? 11'd1230 : 11'd200;
+wire [10:0] two_start_x = player ? 11'd200  : 11'd1230;
+
 drawcon drawcon_inst(
     .pixclk(pixclk),
     .player(player),
-    .blkpos_x(blkpos_x),
-    .blkpos_y(blkpos_y),
-    .twopos_x(twopos_x),
-    .twopos_y(twopos_y),
+    .blkpos_x(map_edit ? my_start_x  : blkpos_x),
+    .blkpos_y(map_edit ? 11'd500     : blkpos_y),
+    .twopos_x(map_edit ? two_start_x : twopos_x),
+    .twopos_y(map_edit ? 11'd500     : twopos_y),
     .draw_r(draw_r),
     .draw_g(draw_g),
     .draw_b(draw_b),
@@ -386,7 +409,8 @@ drawcon drawcon_inst(
     .my_dash_cd(dash_cd),
     .two_dash_cd(twodash_cd),
     .map(map),
-    .dim(pause)
+    .dim(pause && !map_edit),
+    .map_edit(map_edit)
 );
 vga vga_inst(
     .clk(pixclk),

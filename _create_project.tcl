@@ -32,6 +32,8 @@ add_files -norecurse [list \
     [file join $root rmii_rx.v]      \
     [file join $root rmii_tx.v]      \
     [file join $root seg7_hex.v]     \
+	[file join $root pause_menu.v]   \
+	[file join $root key_decoder.v]  \
     [file join $root eth_crc32.vh]   \
 ]
 set_property file_type {Verilog Header} [get_files eth_crc32.vh]

@@ -51,8 +51,9 @@ module top (
     wire [1:0] blklives;
     reg [2:0] twoscore;
     wire [2:0] blkscore;
-    
-    
+    reg [3:0] mrow;
+    reg [4:0] mcol;
+    reg mchange = 1'b0;
     // Hold the PHY in reset until the clocks are stable, then 1 ms more.
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
@@ -83,29 +84,48 @@ module top (
     always @(posedge clk)
         timer <= (timer == 49_999) ? 0 : timer + 1;
 
-    // pause toggle: BTNC sampled every 16 ms (slower than any bounce), one flip per press
-    reg       pause_s = 1'b0;              // my toggle bit: flips on every press
-    reg [3:0] ms      = 0;
-    reg       pb_q    = 0;
+    // Buttons, sampled every 16 ms (slower than any bounce). press = down now, up at the last sample.
+    //   bt2[0] = BTNC, bt2[1] = BTNU, bt2[2] = BTNL, bt2[3] = BTNR, bt2[4] = BTND
+    //   BTNU = pause / CONTINUE      BTNC = START NEW GAME (menu)
+    //   BTND = map config (menu)     BTNL = dash, BTNR = recalibrate (in game_top)
+    reg       pause_s  = 1'b0;   // my pause toggle bit
+    reg       ng_s     = 1'b0;   // my "start new game" toggle bit: flips on every press
+    reg       twong    = 1'b0;   // the other board's "start new game" bit
+    reg       map_edit = 1'b0;   // 1 = map configuring (for the map-config module)
+    wire      paused   = ~(pause_s ^ twopause);
+
+    reg [3:0] ms   = 0;
+    reg [4:0] pb_q = 0;
+    wire [4:0] press = bt2 & ~pb_q;
+
     always @(posedge clk) if (timer == 0) begin   // once per 1 ms
         ms <= ms + 1;
         if (ms == 0) begin                         // every 16 ms
-            pb_q <= bt2[2];
-           if (bt2[2] && !pb_q) pause_s <= ~pause_s;
+            pb_q <= bt2;
+            if (map_edit) begin
+                // leave map configuring: BTND again, or the other player pressed CONTINUE
+                if (press[4] || !paused) map_edit <= 1'b0;
+            end else begin
+                if (press[1] || (paused && press[0]))
+                    pause_s <= ~pause_s;                     // BTNU pause / CONTINUE; new game also starts play
+                if (paused && press[0]) ng_s     <= ~ng_s;   // START NEW GAME
+                if (paused && press[4]) map_edit <= 1'b1;    // EDIT MAP
+            end
         end
     end
-    
+
     wire mchangebtn;
     reg mchange;
     wire [3:0] mrowbtn;
     wire [4:0] mcolbtn;
     reg [3:0] mrow;
     reg [4:0] mcol;
+
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({273'd0, (player ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        .payload ({272'd0, ng_s, (player ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -123,7 +143,6 @@ module top (
         .payload (rx_payload)
     );
     
-
     keypad_test keys (
         .clk(clk),
         .JD_SCK(JD_SCK),
@@ -135,6 +154,7 @@ module top (
         .row(mrowbtn),
         .col(mcolbtn)
     );
+
     reg [15:0] good_count = 0, bad_count = 0;
     always @(posedge clk) begin
         if (player) begin
@@ -153,6 +173,7 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
+                twong   <= rx_payload[95];
                 twopause   <= rx_payload[84];
                 twoscore   <= rx_payload[83:81];
                 twolives   <= rx_payload[80:79];
@@ -171,7 +192,7 @@ module top (
     
     game_top #(.TICK_DIV(833333)) game (      // 50 MHz / 60 Hz
         .pixclk(pixclk),
-        .clk(clk),                            // was CLK100MHZ
+        .clk(clk),
         .rst(rst && ETH_RSTN),
         .player(player),
         .btn(bt2),
@@ -202,7 +223,9 @@ module top (
         .mrow(mrow),
         .mcol(mcol),
         .mchange(mchange),
-        .pause(~(pause_s ^ twopause))
+        .pause(paused),
+        .newgame(ng_s ^ twong),
+        .map_edit(map_edit)
     );
     
     seg7_hex display (
