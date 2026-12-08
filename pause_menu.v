@@ -45,11 +45,11 @@ module pause_menu (
                       TEXT_SH    = 12'h333;   // label and icon shadow
 
     // ---------- Layout ----------
-    localparam PX0 = 400, PX1 = 1040, PY0 = 250, PY1 = 680, PB = 6;   // panel + border
-    localparam BX0 = 440, BX1 = 1000, BH  = 80;                       // buttons
+    localparam PX0 = 320, PX1 = 1120, PY0 = 250, PY1 = 680, PB = 6;   // panel + border
+    localparam BX0 = 360, BX1 = 1080, BH  = 80;                       // buttons
     localparam BY0 = 345, BY1 = 455,  BY2 = 565;                      // button tops
     localparam OL  = 2,   BV  = 4;                                    // outline, bevel width
-    localparam IX  = 456;                                             // icon left edge
+    localparam IX  = 376;                                             // icon left edge
 
     // ---------- Panel ----------
     wire panel    = (x >= PX0)      && (x < PX1)      && (y >= PY0)      && (y < PY1);
@@ -89,12 +89,12 @@ module pause_menu (
     bar_text #(.X0(656), .Y0(275),      .SH(2), .LEN(4))  m_title  (.str("MENU"),           .x(x), .y(y), .on(title_on));
     bar_text #(.X0(624), .Y0(BY0 + 26), .SH(2), .LEN(8))  m_t0     (.str("CONTINUE"),       .x(x), .y(y), .on(t0_on));
     bar_text #(.X0(528), .Y0(BY1 + 26), .SH(2), .LEN(14)) m_t1     (.str("START NEW GAME"), .x(x), .y(y), .on(t1_on));
-    bar_text #(.X0(624), .Y0(BY2 + 26), .SH(2), .LEN(8))  m_t2     (.str("EDIT MAP"),       .x(x), .y(y), .on(t2_on));
+    bar_text #(.X0(464), .Y0(BY2 + 26), .SH(2), .LEN(18)) m_t2     (.str("EDIT MAP & RESTART"), .x(x), .y(y), .on(t2_on));
 
     bar_text #(.X0(658), .Y0(277),      .SH(2), .LEN(4))  m_title_s(.str("MENU"),           .x(x), .y(y), .on(title_sh));
     bar_text #(.X0(626), .Y0(BY0 + 28), .SH(2), .LEN(8))  m_t0_s   (.str("CONTINUE"),       .x(x), .y(y), .on(t0_sh));
     bar_text #(.X0(530), .Y0(BY1 + 28), .SH(2), .LEN(14)) m_t1_s   (.str("START NEW GAME"), .x(x), .y(y), .on(t1_sh));
-    bar_text #(.X0(626), .Y0(BY2 + 28), .SH(2), .LEN(8))  m_t2_s   (.str("EDIT MAP"),       .x(x), .y(y), .on(t2_sh));
+    bar_text #(.X0(466), .Y0(BY2 + 28), .SH(2), .LEN(18)) m_t2_s   (.str("EDIT MAP & RESTART"), .x(x), .y(y), .on(t2_sh));
 
     // ---------- Pick the colour (first match wins), register it ----------
     always @(posedge clk) begin
@@ -125,7 +125,7 @@ module menu_icon #(
     parameter Y0   = 0,
     parameter KIND = 0
 )(
-    input  [10:0] x,
+    input  [10:0] x, 
     input  [10:0] y,
     output        on
 );
