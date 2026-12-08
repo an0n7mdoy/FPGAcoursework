@@ -94,6 +94,7 @@ module top (
            if (bt2[2] && !pb_q) pause_s <= ~pause_s;
         end
     end
+    
     wire mchangebtn;
     reg mchange;
     wire [3:0] mrowbtn;
@@ -168,9 +169,9 @@ module top (
     end
     
     
-    game_top game (
+    game_top #(.TICK_DIV(833333)) game (      // 50 MHz / 60 Hz
         .pixclk(pixclk),
-        .clk(CLK100MHZ),
+        .clk(clk),                            // was CLK100MHZ
         .rst(rst && ETH_RSTN),
         .player(player),
         .btn(bt2),
