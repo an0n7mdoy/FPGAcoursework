@@ -266,18 +266,20 @@ end
 // Down-arrow ring icon (menu_icon from pause_menu.v), yellow title, white line under it.
 // Slides in from the right when map config opens: everything is drawn at x + slide,
 // and slide drops from 520 to 0 by 40 px a frame (13 frames, about 0.2 s).
+// Box x 840 - 1423, y 116 - 195: 1 px outline, 3 px border, see-through body.
+// Down-arrow ring icon (menu_icon from pause_menu.v), yellow title, white line under it.
 wire [10:0] xs = nx;                                         // toast is drawn in place, no slide-in
 
-wire t_box = (xs >= 11'd904) && (xs < 11'd1424) && (curr_y >= 11'd116) && (curr_y < 11'd196);
-wire t_mid = (xs >= 11'd905) && (xs < 11'd1423) && (curr_y >= 11'd117) && (curr_y < 11'd195);  // inside the outline
-wire t_in  = (xs >= 11'd908) && (xs < 11'd1420) && (curr_y >= 11'd120) && (curr_y < 11'd192);  // inside the border
+wire t_box = (xs >= 11'd840) && (xs < 11'd1424) && (curr_y >= 11'd116) && (curr_y < 11'd196);
+wire t_mid = (xs >= 11'd841) && (xs < 11'd1423) && (curr_y >= 11'd117) && (curr_y < 11'd195);  // inside the outline
+wire t_in  = (xs >= 11'd844) && (xs < 11'd1420) && (curr_y >= 11'd120) && (curr_y < 11'd192);  // inside the border
 
 wire t_icon, t_ttl, t_sub, t_ttl_sh, t_sub_sh;
-menu_icon #(.X0(916), .Y0(132), .KIND(2)) t_ic (.x(xs), .y(curr_y), .on(t_icon));
-bar_text #(.X0(976), .Y0(136), .SH(1), .LEN(27)) t_tt   (.str("MAP CONFIGURE MENU ENTERED!"), .x(xs), .y(curr_y), .on(t_ttl));
-bar_text #(.X0(976), .Y0(164), .SH(1), .LEN(25)) t_sb   (.str("PRESS BUTTON DOWN TO EXIT"), .x(xs), .y(curr_y), .on(t_sub));
-bar_text #(.X0(978), .Y0(138), .SH(1), .LEN(27)) t_tt_s (.str("MAP CONFIGURE MENU ENTERED!"), .x(xs), .y(curr_y), .on(t_ttl_sh));
-bar_text #(.X0(978), .Y0(166), .SH(1), .LEN(25)) t_sb_s (.str("PRESS BUTTON DOWN TO EXIT"), .x(xs), .y(curr_y), .on(t_sub_sh));
+menu_icon #(.X0(852), .Y0(132), .KIND(2)) t_ic (.x(xs), .y(curr_y), .on(t_icon));
+bar_text #(.X0(912), .Y0(136), .SH(1), .LEN(31)) t_tt   (.str("MAP CONFIGURATION MENU ENTERED!"), .x(xs), .y(curr_y), .on(t_ttl));
+bar_text #(.X0(912), .Y0(164), .SH(1), .LEN(25)) t_sb   (.str("PRESS BUTTON DOWN TO EXIT"),       .x(xs), .y(curr_y), .on(t_sub));
+bar_text #(.X0(914), .Y0(138), .SH(1), .LEN(31)) t_tt_s (.str("MAP CONFIGURATION MENU ENTERED!"), .x(xs), .y(curr_y), .on(t_ttl_sh));
+bar_text #(.X0(914), .Y0(166), .SH(1), .LEN(25)) t_sb_s (.str("PRESS BUTTON DOWN TO EXIT"),       .x(xs), .y(curr_y), .on(t_sub_sh));
 
 reg t_box_q = 1'b0, t_mid_q = 1'b0, t_in_q = 1'b0;
 reg t_icon_q = 1'b0, t_ttl_q = 1'b0, t_sub_q = 1'b0, t_sh_q = 1'b0;
