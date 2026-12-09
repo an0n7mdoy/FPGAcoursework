@@ -230,9 +230,11 @@ wire dashing = (dash_cd > 8'd140);
 wire twodash = (twodash_cd > 8'd140);
 reg [5:0] inv_cd;
 reg [6:0] round_cd;                                  // pause between rounds, in ticks
+reg [6:0] respawn_cd;
 reg        armed;                                     // round_over must clear before the next round can end
 wire round_over = (lives == 0) || (twolives == 0);
-wire new_round  = tick && (round_cd == 7'd1);           // last tick of the pause
+wire new_round  = tick && (round_cd == 7'd1);         // round-end animation done: respawn, start the countdown
+wire frozen     = (round_cd != 0) || (respawn_cd != 0);
 
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy;
@@ -276,11 +278,18 @@ wire [1:0] win = (score    == WIN_SCORE) ? (player ? 2'd2 : 2'd1) :
 always @(posedge clk) begin
 
     if (!rst || ng) begin
-        score <= 0; lives <= 2'd3; round_cd <= 7'd120; armed <= 0;
+        score <= 0; lives <= 2'd3; round_cd <= 7'd0; respawn_cd <= 7'd120; armed <= 0;
         blklives <= 2'd3; blkscore <= 3'd0;          // so the first frames don't say "0 lives"
     end else begin
         if (tick) begin
+            if (respawn_cd != 0) begin
+                respawn_cd <= respawn_cd - 1;
+                blkhit   <= 0;                        
+                blkdash_cd  <= 0;
+            end
+            
             if (round_cd != 0) begin
+                if (round_cd == 1) respawn_cd <= 7'd120;
                 round_cd <= round_cd - 1;
                 blkhit   <= 0;                        // don't let the frozen hit/dash leak into the next round
                 blkdash_cd  <= 0;
@@ -297,7 +306,7 @@ always @(posedge clk) begin
             lives <= 2'd3; 
             if (win != 0) score <= 3'd0;
         end
-        else if (tick && in_lava && inv_cd == 0 && !map_edit) lives <= 0;
+        else if (tick && in_lava && !map_edit) lives <= 0;
 
     end
     if (!rst || new_round || ng) begin
@@ -308,7 +317,7 @@ always @(posedge clk) begin
         dash_prev <= 1;  
         dash_cd <= 0;
         inv_cd <= 0;
-    end else if (tick && round_cd == 0 && ~pause) begin
+    end else if (tick && !frozen && ~pause) begin
     
         dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // BTNL, new press only
         dash_prev <= btn[2];
@@ -372,7 +381,7 @@ always @(posedge clk) begin
         vel_x  <= nvx; vel_y  <= nvy;
         blkhit <= hit;
         blkdash_cd <= dash_cd; 
-    end else if (move && round_cd == 0 && ~pause) begin
+    end else if (move && !frozen && ~pause) begin
         // each axis on its own: if its step would put the edge in a wall (or off the arena), bounce instead of moving
         if (wall_x || pos_x + vel_x < X_MIN || pos_x + vel_x > X_MAX) vel_x <= -(vel_x >>> 1);
         else                                                          pos_x <= pos_x + vel_x;
@@ -414,6 +423,7 @@ drawcon drawcon_inst(
     .dim(pause && !map_edit),
     .map_edit(map_edit),
     .round_cd(round_cd),
+    .flashing(respawn_cd != 0 || inv_cd != 0),
     .pcb_ok(pcb_ok)
 );
 vga vga_inst(
