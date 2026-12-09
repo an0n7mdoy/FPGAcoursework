@@ -26,9 +26,11 @@ module drawcon #(
     input dim,
     input map_edit,
     input [6:0] round_cd,
+    input pcb_ok,
+    input game_over,
+    input [8:0] vic_cd,
     input flashing,
-    input two_flashing,
-    input pcb_ok
+    input two_flashing
 );
 
 // ---------------- sprite addressing ----------------
@@ -198,6 +200,7 @@ always @(posedge pixclk) begin
     stat_s1 <= {my_lives, my_score, two_lives, two_score, my_dash_cd, two_dash_cd};
     stat_s2 <= stat_s1;
 end
+
 
 // flash: sync both bits into pixclk, blink 4 frames on / 4 off (7.5 Hz)
 reg [1:0] fl_s1, fl_s2;
@@ -431,6 +434,7 @@ always @(posedge pixclk)
 
 wire [11:0] part_rgb = lose_me ? ((part_q == 2'd1) ? 12'h4AF : (part_q == 2'd2) ? 12'h27C : 12'h9DF)
                                : ((part_q == 2'd1) ? 12'hF55 : (part_q == 2'd2) ? 12'hA22 : 12'hFAA);
+reg [11:0] out_rgb;
 
 
 
@@ -440,8 +444,105 @@ wire [11:0] part_rgb = lose_me ? ((part_q == 2'd1) ? 12'h4AF : (part_q == 2'd2) 
 
 
 
+// ================= Game end: VICTORY screen (5 s) =================
+// game_over / vic_cd come from game_top's clock: sync them like the scores.
+reg       go_s1 = 1'b0, go_s2 = 1'b0;
+reg [8:0] vcd_s1 = 9'd0, vcd_s2 = 9'd0;
+always @(posedge pixclk) begin
+    go_s1  <= game_over;  go_s2  <= go_s1;
+    vcd_s1 <= vic_cd;     vcd_s2 <= vcd_s1;
+end
+wire       vic_on = go_s2 && !map_edit;
+wire [8:0] vt     = 9'd300 - vcd_s2;                 // frames since it started: 0 .. 300 (stays at 300)
 
+// ---- light rays: 16 sectors of 22.5 deg round (720, 480), alternating light / dark ----
+wire signed [11:0] rdx = $signed({1'b0, nx})     - 12'sd720;
+wire signed [11:0] rdy = $signed({1'b0, curr_y}) - 12'sd480;
+wire [11:0] ra = rdx[11] ? -rdx : rdx;               // |dx|
+wire [11:0] rb = rdy[11] ? -rdy : rdy;               // |dy|
+wire r1 = ((rb << 2) + rb) > (ra << 1);              // steeper than ~22.5 deg (tan = 0.4)
+wire r2 = rb > ra;                                   // steeper than 45 deg
+wire r3 = (rb << 1) > ((ra << 2) + ra);              // steeper than ~67.5 deg (tan = 2.5)
+wire ray = r1 ^ r2 ^ r3 ^ rdx[11] ^ rdy[11];         // flips at every sector edge
 
+// ---- "VICTORY" zoom: 4 sizes centred on (720, 230), one shown at a time ----
+wire v1, v2, v3, v4, v4s;
+bar_text #(.X0(664), .Y0(222), .SH(1), .LEN(7)) t_v1  (.str("VICTORY"), .x(nx), .y(curr_y), .on(v1));
+bar_text #(.X0(608), .Y0(214), .SH(2), .LEN(7)) t_v2  (.str("VICTORY"), .x(nx), .y(curr_y), .on(v2));
+bar_text #(.X0(496), .Y0(198), .SH(3), .LEN(7)) t_v3  (.str("VICTORY"), .x(nx), .y(curr_y), .on(v3));
+bar_text #(.X0(272), .Y0(166), .SH(4), .LEN(7)) t_v4  (.str("VICTORY"), .x(nx), .y(curr_y), .on(v4));
+bar_text #(.X0(288), .Y0(182), .SH(4), .LEN(7)) t_v4s (.str("VICTORY"), .x(nx), .y(curr_y), .on(v4s));
+
+// ---- "P1 WINS 5:3" (score shown P1:P2, like the info bar) ----
+wire        p2_won  = (p2_score == 3'd5);
+wire [87:0] win_str = {"P", (p2_won ? "2" : "1"), " WINS ",
+                       8'h30 + {5'd0, p1_score}, ":", 8'h30 + {5'd0, p2_score}};
+wire w1, w1s;
+bar_text #(.X0(368), .Y0(660), .SH(3), .LEN(11)) t_win  (.str(win_str), .x(nx), .y(curr_y), .on(w1));
+bar_text #(.X0(376), .Y0(668), .SH(3), .LEN(11)) t_wins (.str(win_str), .x(nx), .y(curr_y), .on(w1s));
+
+// ---- trophy: 16 x 16 cells, 0 = none, 1 = gold, 2 = highlight, 3 = dark gold ----
+function [31:0] trophy_row;
+    input [3:0] r;
+    case (r)
+        4'd0 : trophy_row = 32'h05555550;   // ..GGGGGGGGGGGG..
+        4'd1 : trophy_row = 32'h56955575;   // GGGHHGGGGGGGGDGG
+        4'd2 : trophy_row = 32'h46955571;   // G.GHHGGGGGGGGD.G
+        4'd3 : trophy_row = 32'h46955571;   // G.GHHGGGGGGGGD.G
+        4'd4 : trophy_row = 32'h16955574;   // .GGHHGGGGGGGGDG.
+        4'd5 : trophy_row = 32'h019555C0;   // ...GHGGGGGGGD...
+        4'd6 : trophy_row = 32'h00655700;   // ....GHGGGGGD....
+        4'd7 : trophy_row = 32'h00155C00;   // .....GGGGGD.....
+        4'd8 : trophy_row = 32'h00057000;   // ......GGGD......
+        4'd9 : trophy_row = 32'h0001C000;   // .......GD.......
+        4'd10: trophy_row = 32'h0001C000;   // .......GD.......
+        4'd11: trophy_row = 32'h00057000;   // ......GGGD......
+        4'd12: trophy_row = 32'h00555700;   // ....GGGGGGGD....
+        4'd13: trophy_row = 32'h03FFFFC0;   // ...DDDDDDDDDD...
+        4'd14: trophy_row = 32'h03D557C0;   // ...DDGGGGGGDD...
+        default: trophy_row = 32'h03FFFFC0; // ...DDDDDDDDDD...
+    endcase
+endfunction
+
+// grows: 4 px cells (64 px), then 8 (128 px), then 16 (256 px), always centred on (720, 480)
+wire [2:0]  tsh  = (vt < 9'd51) ? 3'd2 : (vt < 9'd57) ? 3'd3 : 3'd4;
+wire [11:0] tx   = {1'b0, nx}     - (12'd720 - (12'd8 << tsh));   // left of the box = 0, negative wraps
+wire [11:0] ty   = {1'b0, curr_y} - (12'd480 - (12'd8 << tsh));
+wire [11:0] tcol = tx >> tsh;
+wire [11:0] trow = ty >> tsh;
+wire [31:0] trw  = trophy_row(trow[3:0]);
+wire [1:0]  tpx  = ((tcol < 12'd16) && (trow < 12'd16)) ? trw[(5'd15 - tcol[3:0]) * 2 +: 2] : 2'd0;
+
+// ---- register everything so it lines up with curr_x ----
+reg       ray_q = 1'b0, vtxt_q = 1'b0, vsh_q = 1'b0, wtxt_q = 1'b0, wsh_q = 1'b0;
+reg [1:0] tro_q = 2'd0;
+always @(posedge pixclk) begin
+    ray_q  <= ray;
+    vtxt_q <= (vt >= 9'd20 && vt < 9'd26 && v1) ||
+              (vt >= 9'd26 && vt < 9'd32 && v2) ||
+              (vt >= 9'd32 && vt < 9'd38 && v3) ||
+              (vt >= 9'd38 && v4);
+    vsh_q  <= (vt >= 9'd38) && v4s;
+    wtxt_q <= (vt >= 9'd70) && w1;
+    wsh_q  <= (vt >= 9'd70) && w1s;
+    tro_q  <= (vt >= 9'd45) ? tpx : 2'd0;
+end
+
+// fade: half-dark scene, quarter-dark scene, then the blue rays
+wire [11:0] vic_bg  = (vt < 9'd10) ? ((out_rgb >> 1) & 12'h777) :
+                      (vt < 9'd20) ? ((out_rgb >> 2) & 12'h333) :
+                      ray_q        ? 12'h137 : 12'h014;
+wire [11:0] vic_rgb = vtxt_q        ? 12'hFD3 :      // gold "VICTORY"
+                      vsh_q         ? 12'h000 :
+                      wtxt_q        ? 12'hFFF :      // white "P1 WINS 5:3"
+                      wsh_q         ? 12'h000 :
+                      tro_q == 2'd1 ? 12'hFB0 :      // gold
+                      tro_q == 2'd2 ? 12'hFF8 :      // highlight
+                      tro_q == 2'd3 ? 12'hA60 :      // dark gold
+                                      vic_bg;
+                                      
+                                      
+                                      
 
 
 
@@ -454,7 +555,7 @@ wire my_opaque  = my_in_q  && (my_pix  != KEY) && !(lose_me  && broken);
 wire two_opaque = two_in_q && (two_pix != KEY) && !(lose_two && broken);
 wire [11:0] my_roll  = my_chk  ? my_blue  : ((my_blue  >> 1) & 12'h777);   // darken alternate squares
 wire [11:0] two_roll = two_chk ? two_red : ((two_red >> 1) & 12'h777);
-reg [11:0] out_rgb;
+
 
 // priority chain. The info bar is always on top (marbles never cover it),
 // then my marble, then the opponent, then the arena.
@@ -469,8 +570,9 @@ end
 
 
 // Paused: the menu at full brightness on top, everything else at half brightness
-wire [11:0] dimmed   = (out_rgb >> 1) & 12'h777;     // scene at 1/2 brightness
-wire [11:0] quarter  = (out_rgb >> 2) & 12'h333;     // scene at 1/4 brightness
+wire [11:0] game_rgb = (vic_on && !in_bar) ? vic_rgb : out_rgb;
+wire [11:0] dimmed   = (game_rgb >> 1) & 12'h777;
+wire [11:0] quarter  = (game_rgb >> 2) & 12'h333;
 
 wire [11:0] warn_rgb = warn_txt_q ? 12'hF66 :        // light red text
                        warn_sh_q  ? 12'h000 :        // text shadow
@@ -487,6 +589,6 @@ wire [11:0] toast_rgb = t_icon_q ? 12'hFFF :         // icon
 
 assign {draw_r, draw_g, draw_b} = (map_edit && t_box_q)              ? toast_rgb :
                                   (map_edit && !pcb_ok && warn_box_q) ? warn_rgb  :
-                                  dim ? (menu_on ? menu_rgb : dimmed) : out_rgb;
+                                  dim ? (menu_on ? menu_rgb : dimmed) : game_rgb;
 
 endmodule

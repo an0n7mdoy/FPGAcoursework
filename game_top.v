@@ -53,6 +53,8 @@ module game_top #(
     input newgame,
     input map_edit,
     input pcb_ok,
+    output reg game_over = 1'b0,   // someone reached 5: victory screen, then menu
+    output vic_done,                // the 5 s victory screen has finished
     input  twoflash,
     output blkflash
 );
@@ -232,12 +234,16 @@ wire dashing = (dash_cd > 8'd140);
 wire twodash = (twodash_cd > 8'd140);
 reg [5:0] inv_cd;
 reg [6:0] round_cd;                                  // pause between rounds, in ticks
+
+reg [8:0] vic_cd = 9'd0;                        // victory screen countdown, 300 ticks = 5 s
+assign vic_done = game_over && (vic_cd == 9'd0);
+
 reg [6:0] respawn_cd;
 assign blkflash = (inv_cd != 0) || (respawn_cd != 0);   // invulnerable or about to respawn
 reg        armed;                                     // round_over must clear before the next round can end
 wire round_over = (lives == 0) || (twolives == 0);
 wire new_round  = tick && (round_cd == 7'd1);         // round-end animation done: respawn, start the countdown
-wire frozen     = (round_cd != 0) || (respawn_cd != 0);
+wire frozen     = (round_cd != 0) || (respawn_cd != 0) || game_over;
 
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy;
@@ -283,6 +289,7 @@ always @(posedge clk) begin
     if (!rst || ng) begin
         score <= 0; lives <= 2'd3; round_cd <= 7'd0; respawn_cd <= 7'd120; armed <= 0;
         blklives <= 2'd3; blkscore <= 3'd0;          // so the first frames don't say "0 lives"
+        game_over <= 1'b0; vic_cd <= 9'd0;
     end else begin
         if (tick) begin
             if (respawn_cd != 0) begin
@@ -305,11 +312,15 @@ always @(posedge clk) begin
             blklives <= lives;                        // moved out of the physics branch, which is frozen during the pause
             blkscore <= score;
         end
+        if (tick && vic_cd != 0) vic_cd <= vic_cd - 1;   // victory screen timer: 300 -> 0 in 5 s
         if (new_round) begin
-            lives <= 2'd3; 
-            if (win != 0) score <= 3'd0;
+            lives <= 2'd3;
+            if (win != 0) begin                       // match won: keep the score for the screen
+                game_over <= 1'b1;
+                vic_cd    <= 9'd300;
+            end
         end
-        else if (tick && in_lava && !map_edit) lives <= 0;
+        else if (tick && in_lava && !map_edit && !game_over) lives <= 0;
 
     end
     if (!rst || new_round || ng) begin
@@ -428,7 +439,9 @@ drawcon drawcon_inst(
     .round_cd(round_cd),
     .flashing(blkflash),
     .two_flashing(twoflash),
-    .pcb_ok(pcb_ok)
+    .pcb_ok(pcb_ok),
+    .game_over(game_over),
+    .vic_cd(vic_cd)
 );
 vga vga_inst(
     .clk(pixclk),
