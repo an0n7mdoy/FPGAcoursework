@@ -34,7 +34,8 @@ add_files -norecurse [list \
     [file join $root seg7_hex.v]     \
 	[file join $root pause_menu.v]   \
 	[file join $root key_decoder.v]  \
-    [file join $root eth_crc32.vh]   \
+    [file join $root map_scanner.v]  \
+	[file join $root eth_crc32.vh]   \
 ]
 set_property file_type {Verilog Header} [get_files eth_crc32.vh]
 set_property include_dirs [list $root] [get_filesets sources_1]
