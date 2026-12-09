@@ -26,6 +26,8 @@ module drawcon #(
     input dim,
     input map_edit,
     input [6:0] round_cd,
+    input flashing,
+    input two_flashing,
     input pcb_ok
 );
 
@@ -196,6 +198,23 @@ always @(posedge pixclk) begin
     stat_s1 <= {my_lives, my_score, two_lives, two_score, my_dash_cd, two_dash_cd};
     stat_s2 <= stat_s1;
 end
+
+// flash: sync both bits into pixclk, blink 4 frames on / 4 off (7.5 Hz)
+reg [1:0] fl_s1, fl_s2;
+reg [2:0] blink_cnt = 3'd0;
+always @(posedge pixclk) begin
+    fl_s1 <= {flashing, two_flashing};
+    fl_s2 <= fl_s1;
+    if (frame_start) blink_cnt <= blink_cnt + 3'd1;
+end
+wire my_lit  = fl_s2[1] && blink_cnt[2];
+wire two_lit = fl_s2[0] && blink_cnt[2];
+
+// each channel halfway to white: c/2 + 8, so it stays the same colour, just lighter
+function [11:0] bright;
+    input [11:0] p;
+    bright = ((p >> 1) & 12'h777) | 12'h888;
+endfunction
 
 wire [1:0] my_lives_p  = stat_s2[25:24];
 wire [2:0] my_score_p  = stat_s2[23:21];
@@ -442,8 +461,8 @@ reg [11:0] out_rgb;
 always @* begin
     if      (in_bar)       out_rgb = bar_rgb;
     else if (part_q != 0)  out_rgb = part_rgb;                         // flying pieces on top
-    else if (my_opaque)    out_rgb = my_crack_q  ? 12'h111 : my_roll;  // black cracks
-    else if (two_opaque)   out_rgb = two_crack_q ? 12'h111 : two_roll;
+    else if (my_opaque)    out_rgb = my_crack_q  ? 12'h111 : (my_lit  ? bright(my_roll)  : my_roll);  // black cracks
+    else if (two_opaque)   out_rgb = two_crack_q ? 12'h111 : (two_lit ? bright(two_roll) : two_roll);
     else                   out_rgb = bg_rgb;
 end
 

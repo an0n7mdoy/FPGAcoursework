@@ -51,6 +51,8 @@ module top (
     wire [1:0] blklives;
     reg [2:0] twoscore;
     wire [2:0] blkscore;
+    wire blkflash;
+    reg  twoflash = 1'b0;
     // Hold the PHY in reset until the clocks are stable, then 1 ms more.
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
@@ -129,7 +131,7 @@ module top (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({270'd0, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+                .payload ({269'd0, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -182,6 +184,7 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
+                twoflash   <= rx_payload[98];
                 twopcbconn <= rx_payload[97];
                 twome      <= rx_payload[96];
                 twong      <= rx_payload[95];
@@ -237,7 +240,9 @@ module top (
         .pause(paused),
         .newgame(ng_s ^ twong ^ map_edit),
         .map_edit(map_edit),
-        .pcb_ok(pcb_ok)
+        .pcb_ok(pcb_ok),
+        .blkflash(blkflash),
+        .twoflash(twoflash)
     );
     
     seg7_hex display (

@@ -52,7 +52,9 @@ module game_top #(
     input pause,
     input newgame,
     input map_edit,
-    input pcb_ok
+    input pcb_ok,
+    input  twoflash,
+    output blkflash
 );
 
 reg [1:0] lives = 2'd3;
@@ -231,6 +233,7 @@ wire twodash = (twodash_cd > 8'd140);
 reg [5:0] inv_cd;
 reg [6:0] round_cd;                                  // pause between rounds, in ticks
 reg [6:0] respawn_cd;
+assign blkflash = (inv_cd != 0) || (respawn_cd != 0);   // invulnerable or about to respawn
 reg        armed;                                     // round_over must clear before the next round can end
 wire round_over = (lives == 0) || (twolives == 0);
 wire new_round  = tick && (round_cd == 7'd1);         // round-end animation done: respawn, start the countdown
@@ -423,7 +426,8 @@ drawcon drawcon_inst(
     .dim(pause && !map_edit),
     .map_edit(map_edit),
     .round_cd(round_cd),
-    .flashing(respawn_cd != 0 || inv_cd != 0),
+    .flashing(blkflash),
+    .two_flashing(twoflash),
     .pcb_ok(pcb_ok)
 );
 vga vga_inst(
