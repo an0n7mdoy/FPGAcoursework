@@ -109,6 +109,8 @@ localparam [1:0] FLOOR  = 2'd0,             // must match tile_map.v
 wire [1:0] tile_type;                       // 1 clock late (registered in tile_map)
 wire       in_map;                          // 1 clock late
 wire [6:0] u, v;                            // position inside the tile, this clock
+wire [7:0] raised;                          // {N,S,W,E,NW,NE,SW,SE} neighbour isn't lava (1 clock late)
+wire [2:0] wall_nb;                         // {N,W,NW} neighbour is a spike wall (1 clock late)
 
 tile_map tile_map_inst (
     .clk      (pixclk),
@@ -116,6 +118,8 @@ tile_map tile_map_inst (
     .py       (curr_y),
     .tile_type(tile_type),
     .in_map   (in_map),
+    .raised   (raised),
+    .wall_nb  (wall_nb),
     .u        (u),
     .v        (v),
     .map      (map)
@@ -178,8 +182,82 @@ wire [11:0] over_rgb = (tile_type == PUDDLE) ? pud_pix   :
                        (tile_type == SPIKE)  ? spike_pix : 12'h000;
 wire [11:0] tile_rgb = (over_rgb != 12'h000) ? over_rgb  : base_rgb;
 
+// ---- edge shading: colour shifts only, no memory ----
+// Lava darkens in a 20 px band wherever it touches a tile that isn't lava, so
+// the arena looks raised above it. Spike walls cast a 14 px shadow onto the
+// ground on their south and east sides (light from the top-left). Both read
+// the live map, so tiles placed with the map editor are shaded next frame.
+reg [6:0] u_q, v_q;                         // u, v lined up with tile_type and the ROM data
+always @(posedge pixclk) begin
+    u_q <= u;
+    v_q <= v;
+end
+
+wire [6:0] eu  = 7'd79 - u_q;               // distance to the tile's right edge
+wire [6:0] ev  = 7'd79 - v_q;               // distance to the tile's bottom edge
+wire       chk = u_q[0] ^ v_q[0];           // checkerboard: dithers the outermost step
+localparam [6:0] FAR = 7'd127;              // "no edge on this side"
+
+function [6:0] min7;
+    input [6:0] a, b;
+    min7 = (a < b) ? a : b;
+endfunction
+function [6:0] max7;
+    input [6:0] a, b;
+    max7 = (a > b) ? a : b;
+endfunction
+
+// lava: distance to the nearest raised edge. A diagonal neighbour only counts
+// when both tiles beside it are lava (an outside corner of the arena).
+wire r_n  = raised[7], r_s  = raised[6], r_w  = raised[5], r_e  = raised[4];
+wire r_nw = raised[3], r_ne = raised[2], r_sw = raised[1], r_se = raised[0];
+
+wire [6:0] dl_side = min7(min7(r_n ? v_q : FAR, r_s ? ev : FAR),
+                          min7(r_w ? u_q : FAR, r_e ? eu : FAR));
+wire [6:0] dl_diag = min7(min7((r_nw && !r_n && !r_w) ? max7(u_q, v_q) : FAR,
+                               (r_ne && !r_n && !r_e) ? max7(eu,  v_q) : FAR),
+                          min7((r_sw && !r_s && !r_w) ? max7(u_q, ev)  : FAR,
+                               (r_se && !r_s && !r_e) ? max7(eu,  ev)  : FAR));
+wire [6:0] dl      = min7(dl_side, dl_diag);
+wire [1:0] k_lava  = (dl < 7'd4)  ? 2'd3 :
+                     (dl < 7'd9)  ? 2'd2 :
+                     (dl < 7'd16) ? 2'd1 :
+                     (dl < 7'd21) ? {1'b0, chk} : 2'd0;
+
+// walls: shadow on the ground below a wall (wall to our N) and to its right
+// (wall to our W), plus the corner off the wall's bottom-right tip.
+wire w_n = wall_nb[2], w_w = wall_nb[1], w_nw = wall_nb[0];
+
+wire [6:0] dw      = min7(min7(w_n ? v_q : FAR, w_w ? u_q : FAR),
+                          (w_nw && !w_n && !w_w) ? max7(u_q, v_q) : FAR);
+wire [1:0] k_wall  = (dw < 7'd3)  ? 2'd3 :
+                     (dw < 7'd6)  ? 2'd2 :
+                     (dw < 7'd10) ? 2'd1 :
+                     (dw < 7'd14) ? {1'b0, chk} : 2'd0;
+
+// lava takes the darker of the two; floor and puddles only get the wall shadow
+wire [1:0] kl      = (tile_type == LAVA)  ? k_lava : 2'd0;
+wire [1:0] kw      = (tile_type != SPIKE) ? k_wall : 2'd0;
+wire [1:0] k_shade = (kl > kw) ? kl : kw;
+
+// darken one 4-bit channel: k = 0 none, 1 to 3/4, 2 to 1/2, 3 to 1/4
+function [3:0] dk;
+    input [3:0] c;
+    input [1:0] k;
+    case (k)
+        2'd0:    dk = c;
+        2'd1:    dk = c - (c >> 2);
+        2'd2:    dk = c >> 1;
+        default: dk = c >> 2;
+    endcase
+endfunction
+
+wire [11:0] shaded_rgb = {dk(tile_rgb[11:8], k_shade),
+                          dk(tile_rgb[7:4],  k_shade),
+                          dk(tile_rgb[3:0],  k_shade)};
+
 // outside the arena: black (the information bar is drawn separately below)
-wire [11:0] bg_rgb   = in_map ? tile_rgb : 12'h000;
+wire [11:0] bg_rgb   = in_map ? shaded_rgb : 12'h000;
 
 // ---------------- information bar (top 100 px) ----------------
 // Fed the next pixel like everything else; its colour output is registered,
