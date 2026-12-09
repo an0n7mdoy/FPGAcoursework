@@ -296,7 +296,7 @@ always @(posedge clk) begin
             lives <= 2'd3; 
             if (win != 0) score <= 3'd0;
         end
-        else if (tick && in_lava && inv_cd == 0) lives <= 0;
+        else if (tick && in_lava && inv_cd == 0 && !map_edit) lives <= 0;
 
     end
     if (!rst || new_round || ng) begin
