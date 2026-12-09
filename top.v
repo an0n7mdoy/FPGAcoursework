@@ -228,7 +228,7 @@ module top (
         .mcol(mcol),
         .mchange(mchange),
         .pause(paused),
-        .newgame((ng_s ^ twong) || map_edit),
+        .newgame(ng_s ^ twong ^ map_edit),
         .map_edit(map_edit)
     );
     
