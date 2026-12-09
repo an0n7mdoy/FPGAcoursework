@@ -51,9 +51,8 @@ module top (
     wire [1:0] blklives;
     reg [2:0] twoscore;
     wire [2:0] blkscore;
-    reg [3:0] mrow;
-    reg [4:0] mcol;
-    reg mchange = 1'b0;
+    wire blkflash;
+    reg  twoflash = 1'b0;
     // Hold the PHY in reset until the clocks are stable, then 1 ms more.
     // ETH_RSTN also acts as the reset for this whole design: TX/RX flush any
     // junk state from before 'locked' within ~1000 clocks, well inside that 1 ms.
@@ -91,9 +90,17 @@ module top (
     reg       pause_s  = 1'b0;   // my pause toggle bit
     reg       ng_s     = 1'b0;   // my "start new game" toggle bit: flips on every press
     reg       twong    = 1'b0;   // the other board's "start new game" bit
-    reg       map_edit = 1'b0;   // 1 = map configuring (for the map-config module)
     wire      paused   = ~(pause_s ^ twopause);
+    
+    reg       me_s     = 1'b0;   // my "map config" toggle bit: flips on every BTND press in the menu
+    reg       twome    = 1'b0;   // the other board's "map config" bit
+    wire      map_edit = paused && (me_s ^ twome);   // shared: map config is on for both boards or neither
 
+    reg twopcbconn = 1'b0;
+
+    wire game_over, vic_done;   // from game_top
+    reg  vd_q = 1'b0;           // vic_done at the last 16 ms sample
+    
     reg [3:0] ms   = 0;
     reg [4:0] pb_q = 0;
     wire [4:0] press = bt2 & ~pb_q;
@@ -102,14 +109,17 @@ module top (
         ms <= ms + 1;
         if (ms == 0) begin                         // every 16 ms
             pb_q <= bt2;
+            vd_q <= vic_done;
             if (map_edit) begin
                 // leave map configuring: BTND again, or the other player pressed CONTINUE
-                if (press[4] || !paused) map_edit <= 1'b0;
+                if (press[4]) me_s <= ~me_s;
             end else begin
                 if (press[1] || (paused && press[0]))
                     pause_s <= ~pause_s;                     // BTNU pause / CONTINUE; new game also starts play
                 if (paused && press[0]) ng_s     <= ~ng_s;   // START NEW GAME
-                if (paused && press[4]) map_edit <= 1'b1;    // EDIT MAP
+                if (paused && press[1] && game_over) ng_s <= ~ng_s;   // CONTINUE after a win = new game too
+                if (paused && press[4]) me_s <= ~me_s;    // EDIT MAP
+                if (vic_done && !vd_q && !paused && !player) pause_s <= ~pause_s;
             end
         end
     end
@@ -120,12 +130,14 @@ module top (
     wire [4:0] mcolbtn;
     reg [3:0] mrow;
     reg [4:0] mcol;
-
+    wire pcbconn;
+    
+    
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({272'd0, ng_s, (player ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        .payload ({269'd0, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -153,12 +165,16 @@ module top (
         .any (mchangebtn),
         .row (mrowbtn),        // already [3:0]
         .col (mcolbtn),        // already [4:0]
-        .keys()                // 180-bit debug output, leave unconnected
+        .keys(),     
+        .present(pcbconn)           // 180-bit debug output, leave unconnected
     );
-
+    
+    wire pcb_ok = pcbconn | twopcbconn;
+    
     reg [15:0] good_count = 0, bad_count = 0;
+    
     always @(posedge clk) begin
-        if (player) begin
+        if (pcbconn) begin
             mchange <= mchangebtn;
             mrow <= mrowbtn;
             mcol <= mcolbtn;
@@ -174,7 +190,10 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
-                twong   <= rx_payload[95];
+                twoflash   <= rx_payload[98];
+                twopcbconn <= rx_payload[97];
+                twome      <= rx_payload[96];
+                twong      <= rx_payload[95];
                 twopause   <= rx_payload[84];
                 twoscore   <= rx_payload[83:81];
                 twolives   <= rx_payload[80:79];
@@ -225,8 +244,13 @@ module top (
         .mcol(mcol),
         .mchange(mchange),
         .pause(paused),
-        .newgame(ng_s ^ twong),
-        .map_edit(map_edit)
+        .newgame(ng_s ^ twong ^ map_edit),
+        .map_edit(map_edit),
+        .pcb_ok(pcb_ok),
+        .blkflash(blkflash),
+        .twoflash(twoflash),
+        .game_over(game_over),
+        .vic_done(vic_done)
     );
     
     seg7_hex display (

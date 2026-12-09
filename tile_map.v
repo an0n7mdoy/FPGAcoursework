@@ -7,6 +7,8 @@ module tile_map (
     input [359:0] map,
     output reg  [1:0]  tile_type, // see localparams below (1 clock late)
     output reg         in_map,    // 1 if pixel lies inside the tile area (1 clock late)
+    output reg  [7:0]  raised,    // neighbour isn't lava: {N, S, W, E, NW, NE, SW, SE} (1 clock late)
+    output reg  [2:0]  wall_nb,   // neighbour is a spike wall: {N, W, NW} (1 clock late)
     output  [6:0]  u,         // x inside the tile (0..79), same clock
     output  [6:0]  v          // y inside the tile (0..79), same clock
 );
@@ -54,9 +56,40 @@ module tile_map (
     assign u = u_full[6:0];
     assign v = v_full[6:0];
 
+    // ---------- Neighbour lookups (for the edge shading in drawcon) ----------
+    // A neighbour off the edge of the map counts as lava, so the outside of
+    // the arena gets no shading. The index wraps on the edge rows/columns, but
+    // those lookups are masked by the has_* flags.
+    wire has_n = (tile_row != 5'd0);
+    wire has_s = (tile_row != ROWS - 1);
+    wire has_w = (tile_col != 5'd0);
+    wire has_e = (tile_col != COLS - 1);
+
+    wire [1:0] t_n  = map[{index - 8'd18, 1'b0} +: 2];
+    wire [1:0] t_s  = map[{index + 8'd18, 1'b0} +: 2];
+    wire [1:0] t_w  = map[{index - 8'd1,  1'b0} +: 2];
+    wire [1:0] t_e  = map[{index + 8'd1,  1'b0} +: 2];
+    wire [1:0] t_nw = map[{index - 8'd19, 1'b0} +: 2];
+    wire [1:0] t_ne = map[{index - 8'd17, 1'b0} +: 2];
+    wire [1:0] t_sw = map[{index + 8'd17, 1'b0} +: 2];
+    wire [1:0] t_se = map[{index + 8'd19, 1'b0} +: 2];
+
 always @(posedge clk) begin
     in_map    <= valid;
     tile_type <= valid ? map[{index, 1'b0} +: 2] : FLOOR;   // {index,0} = index*2
+    raised    <= !valid ? 8'd0 : {
+                 has_n          && (t_n  != LAVA),
+                 has_s          && (t_s  != LAVA),
+                 has_w          && (t_w  != LAVA),
+                 has_e          && (t_e  != LAVA),
+                 has_n && has_w && (t_nw != LAVA),
+                 has_n && has_e && (t_ne != LAVA),
+                 has_s && has_w && (t_sw != LAVA),
+                 has_s && has_e && (t_se != LAVA) };
+    wall_nb   <= !valid ? 3'd0 : {
+                 has_n          && (t_n  == SPIKE),
+                 has_w          && (t_w  == SPIKE),
+                 has_n && has_w && (t_nw == SPIKE) };
 end
 
 endmodule

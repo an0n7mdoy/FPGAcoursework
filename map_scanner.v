@@ -25,10 +25,11 @@ module map_scanner (
     output reg          any,          // 1 while at least one key is held
     output reg  [3:0]   row,          // lowest-numbered held key
     output reg  [4:0]   col,
-    output wire [179:0] keys          // keys[row*18 + col] = 1 while held
+    output wire [179:0] keys,          // keys[row*18 + col] = 1 while held
+    output        present  // 1 = keypad answered on the last scan
 );
     map_scan scan (.clk(clk), .sck(sck), .ser(ser), .rclk(rclk),
-                   .load(load), .miso(miso), .keys(keys));
+                   .load(load), .miso(miso), .keys(keys), .present(present));
 
     // lowest-numbered pressed key wins
     integer i;
@@ -50,7 +51,8 @@ module map_scan #(
     output reg          rclk = 1'b0,  // JA3: 595 RCLK (output latch)
     output reg          load = 1'b1,  // JA4: 165 /PL (low = snapshot rows)
     input  wire         miso,         // JA7: U4 Q7
-    output reg  [179:0] keys = 180'd0 // keys[row*18 + col] = 1 while held
+    output reg  [179:0] keys = 180'd0, // keys[row*18 + col] = 1 while held
+    output reg         present = 1'b0   // 1 = keypad answered on the last scan
 );
     // one step per microsecond
     reg  [6:0] div = 7'd0;
@@ -85,17 +87,22 @@ module map_scan #(
             if (step[0]) begin sck <= 1'b0; rows <= {rows[14:0], miso}; end
             else           sck <= 1'b1;
         end
-        else if (step == 7'd92) begin                 // rows are active low
-            keys[col]       <= ~rows[12];             // ROW0 = U4 D4
-            keys[col + 18]  <= ~rows[13];             // ROW1 = U4 D5
-            keys[col + 36]  <= ~rows[14];             // ROW2 = U4 D6
-            keys[col + 54]  <= ~rows[15];             // ROW3 = U4 D7
-            keys[col + 72]  <= ~rows[8];              // ROW4 = U4 D0
-            keys[col + 90]  <= ~rows[9];              // ROW5 = U4 D1
-            keys[col + 108] <= ~rows[10];             // ROW6 = U4 D2
-            keys[col + 126] <= ~rows[11];             // ROW7 = U4 D3
-            keys[col + 144] <= ~rows[6];              // ROW8 = U5 D6
-            keys[col + 162] <= ~rows[7];              // ROW9 = U5 D7
+        else if (step == 7'd92) begin     
+             if (rows[5:0] == 6'h3F) begin             // U5 D5..D0 are high on the PCB: only a real board returns them
+                keys[col]       <= ~rows[12];         // ROW0 = U4 D4
+                keys[col + 18]  <= ~rows[13];         // ROW1 = U4 D5
+                keys[col + 36]  <= ~rows[14];         // ROW2 = U4 D6
+                keys[col + 54]  <= ~rows[15];         // ROW3 = U4 D7
+                keys[col + 72]  <= ~rows[8];          // ROW4 = U4 D0
+                keys[col + 90]  <= ~rows[9];          // ROW5 = U4 D1
+                keys[col + 108] <= ~rows[10];         // ROW6 = U4 D2
+                keys[col + 126] <= ~rows[11];         // ROW7 = U4 D3
+                keys[col + 144] <= ~rows[6];          // ROW8 = U5 D6
+                keys[col + 162] <= ~rows[7];          // ROW9 = U5 D7
+            end else
+                keys <= 180'd0;                
+                
+            present <= (rows[5:0] == 6'h3F);
             col  <= (col == 5'd17) ? 5'd0 : col + 5'd1;
             step <= 7'd0;
         end
