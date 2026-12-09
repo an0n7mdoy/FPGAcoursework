@@ -231,7 +231,7 @@ reg [5:0] inv_cd;
 reg [6:0] round_cd;                                  // pause between rounds, in ticks
 reg        armed;                                     // round_over must clear before the next round can end
 wire round_over = (lives == 0) || (twolives == 0);
-wire new_round  = tick && (round_cd == 7'd119);         // 1st tick of the pause
+wire new_round  = tick && (round_cd == 7'd1);           // last tick of the pause
 
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy;
@@ -296,9 +296,10 @@ always @(posedge clk) begin
             lives <= 2'd3; 
             if (win != 0) score <= 3'd0;
         end
-        else if (in_lava && inv_cd == 0) lives <= 0;
+        else if (tick && in_lava && inv_cd == 0) lives <= 0;
+
     end
-    if (!rst || in_lava || new_round || ng) begin
+    if (!rst || new_round || ng) begin
         pos_x <= player ? 24'sd314880 : 24'sd51200;   // 1230 / 200 px
         pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
@@ -410,7 +411,8 @@ drawcon drawcon_inst(
     .two_dash_cd(twodash_cd),
     .map(map),
     .dim(pause && !map_edit),
-    .map_edit(map_edit)
+    .map_edit(map_edit),
+    .round_cd(round_cd)
 );
 vga vga_inst(
     .clk(pixclk),

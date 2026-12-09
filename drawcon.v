@@ -24,7 +24,8 @@ module drawcon #(
     input [7:0] two_dash_cd,
     input [359:0] map,
     input dim,
-    input map_edit
+    input map_edit,
+    input [6:0] round_cd
 );
 
 // ---------------- sprite addressing ----------------
@@ -189,7 +190,7 @@ wire        in_bar = (curr_y < 11'd100);
 // Lives and score are made in game_top's clk domain, but drawn in pixclk.
 // Pass them through two flip-flops in pixclk first, so a value changing
 // right on a pixclk edge can't upset the drawing logic (clock-domain crossing).
-(* ASYNC_REG = "TRUE" *) reg [25:0] stat_s1, stat_s2;
+reg [25:0] stat_s1, stat_s2;
 always @(posedge pixclk) begin
     stat_s1 <= {my_lives, my_score, two_lives, two_score, my_dash_cd, two_dash_cd};
     stat_s2 <= stat_s1;
@@ -258,13 +259,143 @@ always @(posedge pixclk) begin
     msg_box_q <= msg_box;
 end
 
+
+
+
+
+
+
+
+
+
+// ================= Round end: the loser's marble cracks, then breaks into pieces =================
+// round_cd comes from game_top's clock: sync it into pixclk like the lives and score.
+reg [6:0] rcd_s1 = 7'd0, rcd_s2 = 7'd0;
+always @(posedge pixclk) begin
+    rcd_s1 <= round_cd;
+    rcd_s2 <= rcd_s1;
+end
+
+wire       round_end = (rcd_s2 != 7'd0);
+wire [6:0] bt        = 7'd120 - rcd_s2; //(break time)             // frames since the round ended: 0 .. 119
+wire       lose_me   = round_end && (my_lives_p  == 2'd0);
+wire       lose_two  = round_end && (two_lives_p == 2'd0);
+wire       cracking  = (bt < 7'd40);                 // 0 .. 39: cracks grow
+wire       broken    = !cracking;                    // 40 .. : marble gone
+wire [2:0] stage     = bt[5:3] + 3'd1;               // crack stage 1 .. 5 (8 frames each)
+
+// ---- cracks: 12 x 12 grid over the 48 x 48 sprite (4 px cells, like a block's pixels);
+//      each cell holds the stage it cracks at (0 = never) ----
+function [35:0] crack_row;
+    input [3:0] r;
+    case (r)
+        4'd0 : crack_row = 36'b000000000000000101000000000000000000;
+        4'd1 : crack_row = 36'b000000000000100000000000000000100000;
+        4'd2 : crack_row = 36'b000000000000100000000000000011000000;
+        4'd3 : crack_row = 36'b000000000010000000000000011000000000;
+        4'd4 : crack_row = 36'b000000011000010000000010010000000000;
+        4'd5 : crack_row = 36'b000000011000000001001000000000000000;
+        4'd6 : crack_row = 36'b100100000000000001001000000011100000;
+        4'd7 : crack_row = 36'b101000000000011000000010011000000100;
+        4'd8 : crack_row = 36'b000101000011000000000000010000000101;
+        4'd9 : crack_row = 36'b000000100000000000000000101000000101;
+        4'd10: crack_row = 36'b000000100000000000000101000000000000;
+        4'd11: crack_row = 36'b000000000101000000000000000000000000;
+        default: crack_row = 36'd0;
+    endcase
+endfunction
+
+function [2:0] crack_at;                             // stage of the cell under sprite pixel (sx, sy)
+    input [5:0] sx, sy;
+    reg   [35:0] row;
+    begin
+        row      = crack_row(sy[5:2]);
+        crack_at = row[(4'd11 - sx[5:2]) * 3 +: 3];
+    end
+endfunction
+
+// my_sx / my_sy are for the next pixel (nx), like the sprite ROM address,
+// so register the result to line it up with the ROM data
+wire [2:0] my_ck  = crack_at(my_sx[5:0],  my_sy[5:0]);
+wire [2:0] two_ck = crack_at(two_sx[5:0], two_sy[5:0]);
+reg my_crack_q = 1'b0, two_crack_q = 1'b0;
+always @(posedge pixclk) begin
+    my_crack_q  <= lose_me  && cracking && (my_ck  != 3'd0) && (my_ck  <= stage);
+    two_crack_q <= lose_two && cracking && (two_ck != 3'd0) && (two_ck <= stage);
+end
+
+// ---- 16 pieces: start at the loser's centre, fly out at a fixed speed each,
+//      fall with gravity: x = cx + vx t,  y = cy + vy t + t^2 / 8 ----
+function signed [11:0] pvx;                          // px per frame
+    input [3:0] k;
+    case (k)
+        4'd0 : pvx =  3;  4'd1 : pvx =  3;  4'd2 : pvx =  3;  4'd3 : pvx =  2;
+        4'd4 : pvx =  0;  4'd5 : pvx = -1;  4'd6 : pvx = -2;  4'd7 : pvx = -2;
+        4'd8 : pvx = -4;  4'd9 : pvx = -3;  4'd10: pvx = -2;  4'd11: pvx = -1;
+        4'd12: pvx =  0;  4'd13: pvx =  1;  4'd14: pvx =  3;  default: pvx = 3;
+    endcase
+endfunction
+function signed [11:0] pvy;                          // px per frame, negative = up
+    input [3:0] k;
+    case (k)
+        4'd0 : pvy = -2;  4'd1 : pvy =  0;  4'd2 : pvy =  1;  4'd3 : pvy =  1;
+        4'd4 : pvy =  2;  4'd5 : pvy =  1;  4'd6 : pvy =  1;  4'd7 : pvy = -1;
+        4'd8 : pvy = -3;  4'd9 : pvy = -4;  4'd10: pvy = -3;  4'd11: pvy = -4;
+        4'd12: pvy = -5;  4'd13: pvy = -5;  4'd14: pvy = -5;  default: pvy = -3;
+    endcase
+endfunction
+
+wire [10:0] lcx    = lose_me ? blkpos_x : twopos_x;  // where the loser was
+wire [10:0] lcy    = lose_me ? blkpos_y : twopos_y;
+wire        flying = (lose_me || lose_two) && broken && (bt < 7'd100);
+wire [6:0]  pt     = bt - 7'd40;                     // frames since it broke: 0 .. 59
+wire [11:0] pt2    = ({5'd0, pt} * {5'd0, pt}) >> 3; // gravity
+
+wire [15:0] part_on;
+genvar k;
+generate
+    for (k = 0; k < 16; k = k + 1) begin : g_part
+        reg signed [11:0] px = 12'sd0, py = 12'sd0;  // top-left of piece k (changes once a frame)
+        always @(posedge pixclk) begin
+            px <= $signed({1'b0, lcx}) + pvx(k) * $signed({5'd0, pt}) - 12'sd4;
+            py <= $signed({1'b0, lcy}) + pvy(k) * $signed({5'd0, pt}) + $signed(pt2) - 12'sd4;
+        end
+        wire [11:0] ddx = {1'b0, nx}     - px;       // negative wraps to a big number,
+        wire [11:0] ddy = {1'b0, curr_y} - py;       // so one "< 8" test covers both sides
+        assign part_on[k] = flying && (ddx < 12'd8) && (ddy < 12'd8);   // 8 x 8 px piece
+    end
+endgenerate
+
+// three shades of the loser's colour, registered to line up with curr_x
+reg [1:0] part_q = 2'd0;
+always @(posedge pixclk)
+    part_q <= |(part_on & 16'b1001_0010_0100_1001) ? 2'd1 :
+              |(part_on & 16'b0010_0100_1001_0010) ? 2'd2 :
+              |part_on                             ? 2'd3 : 2'd0;
+
+wire [11:0] part_rgb = lose_me ? ((part_q == 2'd1) ? 12'h4AF : (part_q == 2'd2) ? 12'h27C : 12'h9DF)
+                               : ((part_q == 2'd1) ? 12'hF55 : (part_q == 2'd2) ? 12'hA22 : 12'hFAA);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // Opponent tint: blue channel -> red, red channel -> green and blue
 wire [11:0] my_blue = {my_pix[3:0],   my_pix[3:0],   my_pix[11:8]};    // {B, B, R}
 wire [11:0] two_red = {two_pix[11:8], two_pix[3:0],  two_pix[3:0]};    // {R, B, B}
 
 // marble pixel counts only if we're inside its box and the pixel isn't the transparent colour
-wire my_opaque  = my_in_q  && (my_pix  != KEY);
-wire two_opaque = two_in_q && (two_pix != KEY);
+wire my_opaque  = my_in_q  && (my_pix  != KEY) && !(lose_me  && broken);
+wire two_opaque = two_in_q && (two_pix != KEY) && !(lose_two && broken);
 wire [11:0] my_roll  = my_chk  ? my_blue  : ((my_blue  >> 1) & 12'h777);   // darken alternate squares
 wire [11:0] two_roll = two_chk ? two_red : ((two_red >> 1) & 12'h777);
 reg [11:0] out_rgb;
@@ -272,10 +403,11 @@ reg [11:0] out_rgb;
 // priority chain. The info bar is always on top (marbles never cover it),
 // then my marble, then the opponent, then the arena.
 always @* begin
-    if      (in_bar)     out_rgb = bar_rgb;
-    else if (my_opaque)  out_rgb = my_roll;
-    else if (two_opaque) out_rgb = two_roll;
-    else                 out_rgb = bg_rgb;
+    if      (in_bar)       out_rgb = bar_rgb;
+    else if (part_q != 0)  out_rgb = part_rgb;                         // flying pieces on top
+    else if (my_opaque)    out_rgb = my_crack_q  ? 12'h111 : my_roll;  // black cracks
+    else if (two_opaque)   out_rgb = two_crack_q ? 12'h111 : two_roll;
+    else                   out_rgb = bg_rgb;
 end
 
 
