@@ -51,7 +51,8 @@ module game_top #(
     input mchange,
     input pause,
     input newgame,
-    input map_edit 
+    input map_edit,
+    input pcb_ok
 );
 
 reg [1:0] lives = 2'd3;
@@ -412,7 +413,8 @@ drawcon drawcon_inst(
     .map(map),
     .dim(pause && !map_edit),
     .map_edit(map_edit),
-    .round_cd(round_cd)
+    .round_cd(round_cd),
+    .pcb_ok(pcb_ok)
 );
 vga vga_inst(
     .clk(pixclk),

@@ -94,6 +94,8 @@ module top (
     reg       twome    = 1'b0;   // the other board's "map config" bit
     wire      map_edit = paused && (me_s ^ twome);   // shared: map config is on for both boards or neither
 
+    reg twopcbconn = 1'b0;
+
     reg [3:0] ms   = 0;
     reg [4:0] pb_q = 0;
     wire [4:0] press = bt2 & ~pb_q;
@@ -121,12 +123,13 @@ module top (
     reg [3:0] mrow;
     reg [4:0] mcol;
     wire pcbconn;
-
+    
+    
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({271'd0, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        .payload ({270'd0, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -157,8 +160,11 @@ module top (
         .keys(),     
         .present(pcbconn)           // 180-bit debug output, leave unconnected
     );
-
+    
+    wire pcb_ok = pcbconn | twopcbconn;
+    
     reg [15:0] good_count = 0, bad_count = 0;
+    
     always @(posedge clk) begin
         if (pcbconn) begin
             mchange <= mchangebtn;
@@ -176,6 +182,7 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
+                twopcbconn <= rx_payload[97];
                 twome      <= rx_payload[96];
                 twong      <= rx_payload[95];
                 twopause   <= rx_payload[84];
@@ -229,7 +236,8 @@ module top (
         .mchange(mchange),
         .pause(paused),
         .newgame(ng_s ^ twong ^ map_edit),
-        .map_edit(map_edit)
+        .map_edit(map_edit),
+        .pcb_ok(pcb_ok)
     );
     
     seg7_hex display (
