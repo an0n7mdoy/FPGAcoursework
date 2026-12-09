@@ -120,12 +120,13 @@ module top (
     wire [4:0] mcolbtn;
     reg [3:0] mrow;
     reg [4:0] mcol;
+    wire pcbconn;
 
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({271'd0, me_s, ng_s, (player ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        .payload ({271'd0, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -153,12 +154,13 @@ module top (
         .any (mchangebtn),
         .row (mrowbtn),        // already [3:0]
         .col (mcolbtn),        // already [4:0]
-        .keys()                // 180-bit debug output, leave unconnected
+        .keys(),     
+        .present(pcbconn)           // 180-bit debug output, leave unconnected
     );
 
     reg [15:0] good_count = 0, bad_count = 0;
     always @(posedge clk) begin
-        if (player) begin
+        if (pcbconn) begin
             mchange <= mchangebtn;
             mrow <= mrowbtn;
             mcol <= mcolbtn;
