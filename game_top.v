@@ -52,6 +52,7 @@ module game_top #(
     input pause,
     input newgame,
     input map_edit,
+    input [1:0] mapreset,       // {other board, mine} reset-map toggle bits: a flip of either = reset
     input pcb_ok,
     output reg game_over = 1'b0,   // someone reached 5: victory screen, then menu
     output vic_done,                // the 5 s victory screen has finished
@@ -68,8 +69,8 @@ wire [3:0] draw_b;
 wire [10:0] curr_x;
 wire [10:0] curr_y;
 
-
- reg [359:0] map = {
+// default map: loaded at power-up and by BTNR in map config (localparam: a reg initialiser must be constant)
+localparam [359:0] map_def = {
         36'h802AAA802,   //[359:324] 9  L....LLLLLLLL....L
         36'h801050416,   //[323:288] 8  L##..#..##..#....L
         36'h900100006,   //[287:252] 7  L#........#.....#L
@@ -81,6 +82,7 @@ wire [10:0] curr_y;
         36'h801050412,   //[71 :36 ] 1  L.#..#..##..#....L
         36'h802AAA802    //[35 :0  ] 0  L....LLLLLLLL....L
     };
+reg [359:0] map = map_def;
 
 
 //------------------------------------------------------------------
@@ -120,8 +122,14 @@ end
 
 wire [7:0] idx = mrow * 5'd18 + mcol;
 reg changing_q;
+// each bit checked on its own, so both players pressing at once still resets
+reg [1:0] mr_q = 2'b00;
+always @(posedge clk) mr_q <= mapreset;
+wire mr = |(mapreset ^ mr_q);
 always @(posedge clk) begin
-    if (tick && map_edit ) begin 
+    if (mr)   // BTNR in map config on either board: back to the default map
+        map <= map_def;
+    else if (tick && map_edit ) begin
         changing_q <= mchange;
         if (mchange && !changing_q && mrow < 4'd10 && mcol < 5'd18)   // one step per press, ignore out-of-range
             map[{idx, 1'b0} +: 2] <= map[{idx, 1'b0} +: 2] + 2'd1;   // . → # → L → W → .
@@ -136,7 +144,7 @@ always @(posedge clk) begin
     ng_s2 <= ng_s1;
     ng_s3 <= ng_s2;
 end
-wire ng = ng_s2 ^ ng_s3;
+wire ng = (ng_s2 ^ ng_s3) || mr;   // a map reset counts as a map change: scores restart too
 
 
 //------------------------------------------------------------------
@@ -438,7 +446,7 @@ drawcon drawcon_inst(
     .map_edit(map_edit),
     .round_cd(round_cd),
     .flashing(blkflash),
-    .two_flashing(twoflash),
+    .two_flashing(twoflash && !map_edit),
     .pcb_ok(pcb_ok),
     .game_over(game_over),
     .vic_cd(vic_cd)

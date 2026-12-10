@@ -116,25 +116,26 @@ endmodule
 
 
 //////////////////////////////////////////////////////////////////////////////////
-// menu_icon: one 48 x 48 icon drawn like the font: a 12 x 12 drawing, each
-//   pixel 4 x 4 (the same size as the 32 px text's pixels).
+// menu_icon: a 12 x 12 drawing, each pixel PIX x PIX, so the icon is 12*PIX square.
+//   PIX = 4 (48 px) matches the 32 px text's pixels.
 //   KIND 0 = ring + up arrow, 1 = ring + dot, 2 = ring + down arrow.
 //////////////////////////////////////////////////////////////////////////////////
 module menu_icon #(
     parameter X0   = 0,
     parameter Y0   = 0,
-    parameter KIND = 0
+    parameter KIND = 0,
+    parameter PIX  = 4
 )(
-    input  [10:0] x, 
+    input  [10:0] x,
     input  [10:0] y,
     output        on
 );
-    wire inside = (x >= X0) && (x < X0 + 48) && (y >= Y0) && (y < Y0 + 48);
+    wire inside = (x >= X0) && (x < X0 + 12*PIX) && (y >= Y0) && (y < Y0 + 12*PIX);
 
     wire [10:0] rx  = x - X0;
     wire [10:0] ry  = y - Y0;
-    wire [3:0]  col = rx[5:2];          // divide by 4: 0 .. 11
-    wire [3:0]  row = ry[5:2];
+    wire [3:0]  col = rx[7:0] / PIX;    // constant divide: 0 .. 11 inside the icon
+    wire [3:0]  row = ry[7:0] / PIX;
 
     function [11:0] up_row;
         input [3:0] r;
