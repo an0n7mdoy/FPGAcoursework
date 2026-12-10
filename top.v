@@ -7,7 +7,7 @@ module top (
     input [4:0] btn,
     input rst,
     input sw,
-    input [1:0] spd_sw, 
+    input [1:0] spd_sw,             // SW14, SW15: how many are up = speed (picked in the pause menu)
     output [3:0] pix_r,
     output [3:0] pix_g,
     output [3:0] pix_b,
@@ -15,6 +15,7 @@ module top (
     output vsync,
     output wire [6:0]  SEG,
     output wire        DP,
+    output wire [1:0]  spd_led,     // LD14 LD15: current speed level, 00 slow / 01 normal / 10 fast
     output wire [7:0]  AN,
     output wire        ETH_REFCLK,
     output reg         ETH_RSTN = 0,
@@ -66,7 +67,7 @@ module top (
         else
             ETH_RSTN  <= 1;
 
-        // Synchronise the switches to clk
+    // Synchronise the switches to clk
     reg [4:0] bt1 = 0, bt2 = 0;
     reg pl1, player;
     reg [1:0] ss1 = 0, ss2 = 0;
@@ -78,12 +79,6 @@ module top (
         ss1 <= spd_sw;
         ss2 <= ss1;
     end
-
-    // Speed level (0 = slow, 1 = normal, 2 = fast, 3 = normal): player 0's switches set it,
-    // player 1 uses what player 0 sends, so both boards always run the same physics.
-    reg  [1:0] twospeed = 2'd1;
-    wire [1:0] speed    = player ? twospeed : ss2;
-
 
     // Send a frame every 1 ms (50,000 clocks)
     reg [15:0] timer = 0;
@@ -138,16 +133,22 @@ module top (
     reg [3:0] mrow;
     reg [4:0] mcol;
     wire pcbconn;
+
+    // ---- Marble speed: 0 = slow, 1 = normal, 2 = fast. Shared by both boards ----
+    // Declared here, above rmii_tx, because the payload sends them.
+    reg  [1:0] speed     = 2'd1;  // the shared speed, sent to game_top
+    reg        spd_t     = 1'b0;  // my "speed changed" toggle bit
     
     
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
+        // [122] speed toggle
         // Game flow (player 0's copy is the one used): [121] respawn_t, [120] match_over,
         //   [119:114] scores {p1, p0}, [113:105] state countdown, [104:102] state
         // [101:100] speed, [99] map reset, [98] flash, [97] pcb, [96] map config, [95] new game, [94:85] map key, [84] pause,
         // [83:81] spare, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({246'd0, respawn_t, match_over, p1_score, p0_score, state_cd, state,
+        .payload ({245'd0, spd_t, respawn_t, match_over, p1_score, p0_score, state_cd, state,
                    speed, mr_s, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s,
                    3'd0, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),
         .tx_en   (ETH_TXEN),
@@ -180,6 +181,31 @@ module top (
         .keys(),     
         .present(pcbconn)           // 180-bit debug output, leave unconnected
     );
+
+    // ---- Marble speed: picking it and sharing it ----
+    // The number of switches up (SW14, SW15) is the level: none = slow, one (either) = normal,
+    // both = fast. A switch change only counts while the pause menu is open (S_MENU, not map
+    // config), and whoever changed it last wins: a change sets speed here and flips spd_t,
+    // and when the other board's spd_t flips we take its speed.
+    wire [1:0] sw_lvl = {1'b0, ss2[0]} + {1'b0, ss2[1]};
+    reg  [1:0] sw_lvl_q  = 2'd0;  // switch level at the last 16 ms sample
+    reg        sw_seen   = 1'b0;  // 0 until the first sample, so power-up isn't a change
+    reg        two_spd_t = 1'b0;  // the other board's toggle bit, as last seen
+
+    always @(posedge clk) begin
+        if (ok && rx_payload[122] != two_spd_t) begin
+            two_spd_t <= rx_payload[122];      // the other player picked a speed
+            speed     <= rx_payload[101:100];
+        end
+        if (timer == 0 && ms == 0) begin       // every 16 ms, like the buttons
+            sw_lvl_q <= sw_lvl;
+            sw_seen  <= 1'b1;
+            if (sw_seen && state == S_MENU && sw_lvl != sw_lvl_q) begin
+                speed <= sw_lvl;               // I picked a speed (wins over a frame in the same clock)
+                spd_t <= ~spd_t;
+            end
+        end
+    end
     
     wire pcb_ok = pcbconn | twopcbconn;
     
@@ -202,7 +228,6 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
-                twospeed   <= rx_payload[101:100];
                 twomr      <= rx_payload[99];
                 twoflash   <= rx_payload[98];
                 twopcbconn <= rx_payload[97];
@@ -308,4 +333,5 @@ module top (
     );
     
     assign DP = 1;                          // decimal points off
+    assign spd_led = speed;                 // shows the shared speed level on LD14, LD15
 endmodule
