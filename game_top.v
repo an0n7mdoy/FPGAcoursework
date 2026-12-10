@@ -206,8 +206,16 @@ wire signed [10:0] acc_y_lin = shp_y * mul;
 wire signed [22:0] acc_x_dg  = acc_x_lin * 12'sd181;
 wire signed [22:0] acc_y_dg  = acc_y_lin * 12'sd181;
 
-wire signed [10:0] acc_x = diag ? (acc_x_dg >>> 8) : acc_x_lin;
-wire signed [10:0] acc_y = diag ? (acc_y_dg >>> 8) : acc_y_lin;
+// Registered: the tilt is only used once per 60 Hz tick, so one clock of delay changes
+// nothing, and the calibration -> shape -> x181 multiply chain leaves the physics path.
+reg signed [10:0] acc_x = 11'sd0, acc_y = 11'sd0;
+reg               act_xq = 1'b0, act_yq = 1'b0;     // act_x / act_y, lined up with acc_x / acc_y
+always @(posedge clk) begin
+    acc_x  <= diag ? (acc_x_dg >>> 8) : acc_x_lin;
+    acc_y  <= diag ? (acc_y_dg >>> 8) : acc_y_lin;
+    act_xq <= act_x;
+    act_yq <= act_y;
+end
 
 //------------------------------------------------------------------
 // Physics constants (1.0 px = 256)
@@ -353,7 +361,7 @@ always @(posedge clk) begin
         blkdash_cd <= 0;
     end else if (tick && play) begin
 
-        dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // BTNL, new press only
+        dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_xq || act_yq);    // BTNL, new press only
         dash_prev <= btn[2];
         if (dash)              dash_cd <= 8'd180;
         else if (dash_cd != 0) dash_cd <= dash_cd - 1;
@@ -366,7 +374,7 @@ always @(posedge clk) begin
         // ---- X axis ----
         
         
-        nvx = on_ice ? vel_x : (act_x ? (vel_x + acc_x) : fric(vel_x, fsh));
+        nvx = on_ice ? vel_x : (act_xq ? (vel_x + acc_x) : fric(vel_x, fsh));
         
         if (dash) nvx = dvx;
 
@@ -388,7 +396,7 @@ always @(posedge clk) begin
 
         // ---- Y axis ----
         
-        nvy =  on_ice ? vel_y : (act_y ? (vel_y + acc_y) : fric(vel_y, fsh));
+        nvy =  on_ice ? vel_y : (act_yq ? (vel_y + acc_y) : fric(vel_y, fsh));
         
         if (dash) nvy = dvy;
         

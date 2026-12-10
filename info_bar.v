@@ -84,8 +84,14 @@ module info_bar (
             anim <= (anim == 9'd359) ? 9'd0 : anim + 9'd1;
     end
 
-    wire        rolling = (anim < 9'd95);
-    wire [10:0] m_cx    = ({2'd0, anim} << 2) + {2'd0, anim};   // marble centre x = anim * 5
+    // Registered (and the letter hops below): anim only changes once a frame, in the
+    // blanking, so this costs nothing on screen and keeps the maths off the pixel path.
+    reg         rolling = 1'b0;
+    reg  [10:0] m_cx    = 11'd0;                                // marble centre x = anim * 5
+    always @(posedge clk) begin
+        rolling <= (anim < 9'd95);
+        m_cx    <= ({2'd0, anim} << 2) + {2'd0, anim};
+    end
     localparam  M_CY    = 56;                                   // marble centre y (radius 7)
 
     // The marble: a 15 px circle, blue checker that slides backwards as it
@@ -112,10 +118,12 @@ module info_bar (
         for (i = 0; i < 12; i = i + 1) begin : g_title
             wire [10:0] lc  = 11'd40 + 11'd32 * i;                    // centre x of letter i
             wire [10:0] d   = (m_cx > lc) ? (m_cx - lc) : (lc - m_cx);
-            wire [10:0] hop = !rolling     ? 11'd0 :
-                              (d < 11'd8)  ? 11'd6 :
-                              (d < 11'd14) ? 11'd4 :
-                              (d < 11'd20) ? 11'd2 : 11'd0;
+            reg  [10:0] hop = 11'd0;
+            always @(posedge clk)
+                hop <= !rolling     ? 11'd0 :
+                       (d < 11'd8)  ? 11'd6 :
+                       (d < 11'd14) ? 11'd4 :
+                       (d < 11'd20) ? 11'd2 : 11'd0;
             bar_text #(.X0(24 + 32 * i), .Y0(16), .SH(2), .LEN(1)) t_letter
                 (.str(TITLE_STR[(11 - i) * 8 +: 8]), .x(x), .y(y + hop), .on(t_on[i]));
             bar_text #(.X0(28 + 32 * i), .Y0(20), .SH(2), .LEN(1)) t_letter_s   // 4 px down-right
