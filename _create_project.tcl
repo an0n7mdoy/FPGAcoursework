@@ -25,6 +25,11 @@ add_files -norecurse [list \
     [file join $root top.v]          \
     [file join $root game_top.v]     \
     [file join $root drawcon.v]      \
+    [file join $root arena_draw.v]   \
+    [file join $root round_end_fx.v] \
+    [file join $root end_screen.v]   \
+    [file join $root dash_trail.v]   \
+    [file join $root edit_overlay.v] \
     [file join $root tile_map.v]     \
     [file join $root info_bar.v]     \
     [file join $root vga.v]          \
@@ -32,16 +37,19 @@ add_files -norecurse [list \
     [file join $root rmii_rx.v]      \
     [file join $root rmii_tx.v]      \
     [file join $root seg7_hex.v]     \
-	[file join $root pause_menu.v]   \
-	[file join $root key_decoder.v]  \
+    [file join $root pause_menu.v]   \
+    [file join $root key_decoder.v]  \
     [file join $root map_scanner.v]  \
-	[file join $root eth_crc32.vh]   \
+	[file join $root eth_warning.v]  \
+    [file join $root eth_crc32.vh]   \
 ]
+
 set_property file_type {Verilog Header} [get_files eth_crc32.vh]
 set_property include_dirs [list $root] [get_filesets sources_1]
 set_property top top [get_filesets sources_1]
 
 add_files -fileset constrs_1 -norecurse [file join $root constr.xdc]
+add_files -norecurse [file join $root warp.mem]
 
 # ---------------- Clocking Wizard (clk_wiz_0) ----------------
 # clk_out1 = 50 MHz (system), clk_out2 = 50 MHz @ 45 deg (Ethernet PHY),
