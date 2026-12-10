@@ -30,7 +30,8 @@ module drawcon #(
     input game_over,
     input [8:0] vic_cd,
     input flashing,
-    input two_flashing
+    input two_flashing,
+    input eth_ok                            // 1 = Ethernet link up (tie to 1'b1 until it exists)
 );
 
 // ---------------- sprite addressing ----------------
@@ -281,6 +282,21 @@ end_screen end_screen_inst (
     .rgb        (vic_rgb)
 );
 
+// ---------------- "Ethernet cable not connected" warning (eth_warning.v) ----------------
+// Only while the game is playing: not in map config, not paused, not on the end screen.
+wire        eth_on;
+wire [11:0] eth_rgb;
+eth_warning eth_warn_inst (
+    .pixclk   (pixclk),
+    .nx       (nx),
+    .curr_y   (curr_y),
+    .eth_ok   (eth_ok),
+    .show     (!map_edit && !dim && !vic_on),
+    .scene_rgb(game_rgb),
+    .on       (eth_on),
+    .rgb      (eth_rgb)
+);
+
 // ---------------- layering ----------------
 // Opponent tint: blue channel -> red, red channel -> green and blue
 wire [11:0] my_blue = {my_pix[3:0],   my_pix[3:0],   my_pix[11:8]};    // {B, B, R}
@@ -310,6 +326,7 @@ assign game_rgb = (vic_on && !in_bar) ? vic_rgb : out_rgb;
 wire [11:0] dimmed = (game_rgb >> 1) & 12'h777;
 
 assign {draw_r, draw_g, draw_b} = ovl_on ? ovl_rgb :
+                                  eth_on ? eth_rgb :
                                   dim    ? (menu_on ? menu_rgb : dimmed) : game_rgb;
 
 endmodule
