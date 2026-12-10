@@ -4,10 +4,10 @@
 // Description: Marble movement driven by the on-board ADXL362 accelerometer.
 //   - 24-bit signed fixed point, 8 fractional bits (1.0 px = 256)
 //   - v += a ; pos += v   every 60 Hz tick
-//   - friction (~0.94 -> 15/16) when there is no tilt on an axis
-//   - NO speed limit 3.2 px/frame, diagonal tilt scaled by 181/256
+//   - friction when there is no tilt on an axis
+//   - speed level (slow / normal / fast, shared by both boards) sets the
+//     acceleration, max speed, friction and dash speed: see SPEED_SWITCHES.md
 //   - BTN[0] (centre) still respawns the block
-//   No dashes, no tile friction, no collisions (screen edges still clamp).
 //
 //   Assumes clk = 100 MHz. For another clock change TICK_DIV = clk_hz / 60.
 //////////////////////////////////////////////////////////////////////////////////
@@ -52,12 +52,12 @@ module game_top #(
     input pause,
     input newgame,
     input map_edit,
-    input [1:0] mapreset,       // {other board, mine} reset-map toggle bits: a flip of either = reset
     input pcb_ok,
     output reg game_over = 1'b0,   // someone reached 5: victory screen, then menu
     output vic_done,                // the 5 s victory screen has finished
     input  twoflash,
-    output blkflash
+    output blkflash,
+    input  [1:0] speed              // 0 = slow, 1 = normal, 2 = fast (same on both boards)
 );
 
 reg [1:0] lives = 2'd3;
@@ -69,8 +69,8 @@ wire [3:0] draw_b;
 wire [10:0] curr_x;
 wire [10:0] curr_y;
 
-// default map: loaded at power-up and by BTNR in map config (localparam: a reg initialiser must be constant)
-localparam [359:0] map_def = {
+
+ reg [359:0] map = {
         36'h802AAA802,   //[359:324] 9  L....LLLLLLLL....L
         36'h801050416,   //[323:288] 8  L##..#..##..#....L
         36'h900100006,   //[287:252] 7  L#........#.....#L
@@ -82,7 +82,6 @@ localparam [359:0] map_def = {
         36'h801050412,   //[71 :36 ] 1  L.#..#..##..#....L
         36'h802AAA802    //[35 :0  ] 0  L....LLLLLLLL....L
     };
-reg [359:0] map = map_def;
 
 
 //------------------------------------------------------------------
@@ -122,14 +121,8 @@ end
 
 wire [7:0] idx = mrow * 5'd18 + mcol;
 reg changing_q;
-// each bit checked on its own, so both players pressing at once still resets
-reg [1:0] mr_q = 2'b00;
-always @(posedge clk) mr_q <= mapreset;
-wire mr = |(mapreset ^ mr_q);
 always @(posedge clk) begin
-    if (mr)   // BTNR in map config on either board: back to the default map
-        map <= map_def;
-    else if (tick && map_edit ) begin
+    if (tick && map_edit ) begin 
         changing_q <= mchange;
         if (mchange && !changing_q && mrow < 4'd10 && mcol < 5'd18)   // one step per press, ignore out-of-range
             map[{idx, 1'b0} +: 2] <= map[{idx, 1'b0} +: 2] + 2'd1;   // . → # → L → W → .
@@ -144,13 +137,13 @@ always @(posedge clk) begin
     ng_s2 <= ng_s1;
     ng_s3 <= ng_s2;
 end
-wire ng = (ng_s2 ^ ng_s3) || mr;   // a map reset counts as a map change: scores restart too
+wire ng = ng_s2 ^ ng_s3;
 
 
 //------------------------------------------------------------------
 // Tilt -> acceleration
 //   deadzone 3 counts (~3 deg), saturates at 48 counts (~48 deg).
-//   2 fixed-point units per count -> max 90/256 = 0.35 px/frame^2
+//   MUL fixed-point units per count (set by the speed level below)
 //------------------------------------------------------------------
 localparam signed [8:0] DEADZONE = 9'sd3;
 localparam signed [8:0] TILT_MAX = 9'sd48;
@@ -194,8 +187,15 @@ wire act_x = (shp_x != 0);
 wire act_y = (shp_y != 0);
 wire diag  = act_x & act_y;
 
-wire signed [10:0] acc_x_lin = shp_x <<< 1;
-wire signed [10:0] acc_y_lin = shp_y <<< 1;
+// acceleration multiplier for each speed level (2 = the original feel); keep each at 22 or less
+// full tilt = 45 counts * MUL / 256 px/frame^2: 2 -> 0.35, 3 -> 0.53, 4 -> 0.70
+localparam signed [5:0] MUL_SLOW = 6'sd2,
+                        MUL_NORM = 6'sd3,
+                        MUL_FAST = 6'sd4;
+wire signed [5:0]  mul       = (speed == 2'd0) ? MUL_SLOW :
+                               (speed == 2'd2) ? MUL_FAST : MUL_NORM;
+wire signed [10:0] acc_x_lin = shp_x * mul;
+wire signed [10:0] acc_y_lin = shp_y * mul;
 wire signed [22:0] acc_x_dg  = acc_x_lin * 12'sd181;
 wire signed [22:0] acc_y_dg  = acc_y_lin * 12'sd181;
 
@@ -205,20 +205,70 @@ wire signed [10:0] acc_y = diag ? (acc_y_dg >>> 8) : acc_y_lin;
 //------------------------------------------------------------------
 // Physics constants (1.0 px = 256)
 //------------------------------------------------------------------
-//localparam signed [23:0] VMAX   = 24'sd819;   // 3.2 px/frame
-//localparam signed [23:0] VMAX_D = 24'sd579;   // 3.2 * 181/256 per axis on diagonals
 localparam signed [23:0] X_MIN  = 24'sd8704;    // 10+24 px
 localparam signed [23:0] X_MAX  = 24'sd359936;  // 1430-24 px
 localparam signed [23:0] Y_MIN  = 24'sd31744;   // 100+24 px
 localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
-localparam signed [27:0] DASH2  = 28'sd12960000;// 3600²
 
-// friction ~0.94 (15/16 = 0.9375); snap to zero at very low speed
+// dash speed for each speed level, 256 = 1 px/frame. Scaled like the acceleration
+// (MUL 2 : 3 : 4), so a dash feels the same size next to normal movement at every
+// level. Keep each at 8000 or less (dvx / dvy are 14-bit signed).
+localparam [12:0] DASH_SLOW = 13'd3600,     // ~14 px/frame (the original)
+                  DASH_NORM = 13'd5400,     // ~21 px/frame
+                  DASH_FAST = 13'd7200;     // ~28 px/frame
+wire [12:0] dash_v = (speed == 2'd0) ? DASH_SLOW :
+                     (speed == 2'd2) ? DASH_FAST : DASH_NORM;
+wire signed [27:0] DASH2 = $signed({15'd0, dash_v}) * $signed({15'd0, dash_v});   // dash speed squared
+
+// friction when there is no tilt: each frame v loses v / 2^FRIC_*, so a bigger
+// number = less friction (slides further). 6 = the original feel (keeps 63/64).
+//   4 -> keeps 15/16   5 -> 31/32   6 -> 63/64   7 -> 127/128   8 -> 255/256
+localparam [3:0] FRIC_SLOW = 4'd5,          // more grip at slow speed
+                 FRIC_NORM = 4'd6,
+                 FRIC_FAST = 4'd7;          // slides further at fast speed
+wire [3:0] fsh = (speed == 2'd0) ? FRIC_SLOW :
+                 (speed == 2'd2) ? FRIC_FAST : FRIC_NORM;
+
+// snap to zero at very low speed. v / 2^sh is rounded away from zero, the same
+// for both directions: a plain v >>> sh rounds down, which is 0 for a small
+// positive v (the marble would creep right / down forever).
 function signed [23:0] fric;
     input signed [23:0] v;
+    input [3:0]         sh;
+    reg   signed [23:0] d;
     begin
+        d = v[23] ? (v >>> sh) : -((-v) >>> sh);
         if (v < 24'sd16 && v > -24'sd16) fric = 24'sd0;
-        else                             fric = v - (v >>> 6);
+        else                             fric = v - d;
+    end
+endfunction
+
+//// max speed for each speed level, 256 = 1 px/frame. Both boards always share the
+//// level, so both marbles get the same cap. Scaled like the acceleration (1 : 2 : 3).
+//// On a diagonal each axis is capped at 181/256 of it, so the total stays the same.
+//localparam signed [23:0] VMAX_SLOW = 24'sd410,    // 1.6 px/frame
+//                         VMAX_NORM = 24'sd819,    // 3.2 px/frame
+//                         VMAX_FAST = 24'sd1229;   // 4.8 px/frame
+//wire signed [23:0] vmax   = (speed == 2'd0) ? VMAX_SLOW :
+//                            (speed == 2'd2) ? VMAX_FAST : VMAX_NORM;
+//wire signed [31:0] vmax_d = vmax * 32'sd181;                 // diagonal cap * 256
+//wire signed [23:0] vlim   = diag ? (vmax_d >>> 8) : vmax;    // cap for each axis this frame
+
+// tilting: v + a, but tilting can't push past the cap. If the marble is already
+// faster (just dashed or got bumped) it slows down by friction, not straight to
+// the cap, so a dash still carries. Tilting against the motion always works.
+function signed [23:0] accel;
+    input signed [23:0] v;
+    input signed [10:0] a;
+    input signed [23:0] lim;
+    input [3:0]         sh;
+    reg   signed [23:0] n, f;
+    begin
+        n = v + a;
+        f = fric(v, sh);
+        if      (a > 0 && n >  lim) accel = (f >  lim) ? f :  lim;
+        else if (a < 0 && n < -lim) accel = (f < -lim) ? f : -lim;
+        else                        accel = n;
     end
 endfunction
 
@@ -350,18 +400,15 @@ always @(posedge clk) begin
             lives  <= lives - 1;
             inv_cd <= 6'd60;                             // 1 s
         end else if (inv_cd != 0) inv_cd <= inv_cd - 1;
-//        vlim = diag ? VMAX_D : VMAX;
 
         // ---- X axis ----
         
         
-        nvx = on_ice ? vel_x : (act_x ? (vel_x + acc_x) : fric(vel_x));
+        nvx = on_ice ? vel_x : (act_x ? (vel_x + acc_x) : fric(vel_x, fsh));
         
         if (dash) nvx = dvx;
 
         fvx = nvx;
-//        if      (nvx >  vlim) nvx =  vlim;
-//        else if (nvx < -vlim) nvx = -vlim;
         if (hit_any && ((dx > 0 && nvx > twovel_x) || (dx < 0 && nvx < twovel_x))) begin 
             if (dashing & ~twodash) begin
                 nvx = 0;
@@ -379,13 +426,11 @@ always @(posedge clk) begin
 
         // ---- Y axis ----
         
-        nvy =  on_ice ? vel_y : (act_y ? (vel_y + acc_y) : fric(vel_y));
+        nvy =  on_ice ? vel_y : (act_y ? (vel_y + acc_y) : fric(vel_y, fsh));
         
         if (dash) nvy = dvy;
         
         fvy = nvy;
-//        if      (nvy >  vlim) nvy =  vlim;
-//        else if (nvy < -vlim) nvy = -vlim;
         if (hit_any && ((dy > 0 && nvy > twovel_y) || (dy < 0 && nvy < twovel_y))) begin 
             if (dashing & ~twodash) begin
                 nvy = 0;
@@ -446,7 +491,7 @@ drawcon drawcon_inst(
     .map_edit(map_edit),
     .round_cd(round_cd),
     .flashing(blkflash),
-    .two_flashing(twoflash && !map_edit),
+    .two_flashing(twoflash),
     .pcb_ok(pcb_ok),
     .game_over(game_over),
     .vic_cd(vic_cd)
