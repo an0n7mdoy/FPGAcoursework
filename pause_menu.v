@@ -14,7 +14,9 @@
 //
 //   Layout (screen pixels, centred on x = 720):
 //     panel    : x 400 - 1039, y 250 - 679, 6 px dark border
-//     title    : "MENU", 32 px tall, y 275
+//     title    : "MENU", 32 px tall, y 275, left-aligned with the buttons (x 360)
+//     speed    : "SPEED" + 3 bars on the same line, right-aligned with the buttons
+//                (text x 864 - 1023, bars x 1036 - 1079), bars lit = speed (1..3)
 //     buttons  : x 440 - 999 (560 x 80), tops at y 345, 455, 565
 //     icons    : 48 x 48 (12 x 12 font pixels), x 456 - 503, y = button top + 16
 //     labels   : centred on x = 752 (the middle of the space right of the icon)
@@ -29,7 +31,8 @@ module pause_menu (
     input      [10:0] x,          // pixel to draw next clock (pass nx)
     input      [10:0] y,          // current line (pass curr_y)
     output reg [11:0] rgb,        // menu colour, 1 clock late
-    output reg        on          // 1 where the menu covers the screen, 1 clock late
+    output reg        on,         // 1 where the menu covers the screen, 1 clock late
+    input      [1:0]  speed       // 1..3: how many speed bars are lit (0 = none)
 );
 
     // ---------- Colours (12-bit RGB) ----------
@@ -42,7 +45,9 @@ module pause_menu (
                       BTN_FACE   = 12'h777,   // stone button face
                       BTN_LO     = 12'h444,   // bevel: shaded bottom and right edges
                       BTN_TEXT   = 12'hFFF,   // white label
-                      TEXT_SH    = 12'h333;   // label and icon shadow
+                      TEXT_SH    = 12'h333,   // label and icon shadow
+                      SPD_ON     = 12'hFE5,   // speed bar: lit (gold, like the title)
+                      SPD_OFF    = 12'h620;   // speed bar: not lit (darker brown)
 
     // ---------- Layout ----------
     localparam PX0 = 320, PX1 = 1120, PY0 = 250, PY1 = 680, PB = 6;   // panel + border
@@ -86,22 +91,50 @@ module pause_menu (
     wire title_on, t0_on, t1_on, t2_on;
     wire title_sh, t0_sh, t1_sh, t2_sh;
 
-    bar_text #(.X0(656), .Y0(275),      .SH(2), .LEN(4))  m_title  (.str("MENU"),           .x(x), .y(y), .on(title_on));
+    bar_text #(.X0(360), .Y0(275),      .SH(2), .LEN(4))  m_title  (.str("MENU"),           .x(x), .y(y), .on(title_on));
     bar_text #(.X0(624), .Y0(BY0 + 26), .SH(2), .LEN(8))  m_t0     (.str("CONTINUE"),       .x(x), .y(y), .on(t0_on));
     bar_text #(.X0(528), .Y0(BY1 + 26), .SH(2), .LEN(14)) m_t1     (.str("START NEW GAME"), .x(x), .y(y), .on(t1_on));
     bar_text #(.X0(464), .Y0(BY2 + 26), .SH(2), .LEN(18)) m_t2     (.str("EDIT MAP & RESTART"), .x(x), .y(y), .on(t2_on));
 
-    bar_text #(.X0(658), .Y0(277),      .SH(2), .LEN(4))  m_title_s(.str("MENU"),           .x(x), .y(y), .on(title_sh));
+    bar_text #(.X0(362), .Y0(277),      .SH(2), .LEN(4))  m_title_s(.str("MENU"),           .x(x), .y(y), .on(title_sh));
     bar_text #(.X0(626), .Y0(BY0 + 28), .SH(2), .LEN(8))  m_t0_s   (.str("CONTINUE"),       .x(x), .y(y), .on(t0_sh));
     bar_text #(.X0(530), .Y0(BY1 + 28), .SH(2), .LEN(14)) m_t1_s   (.str("START NEW GAME"), .x(x), .y(y), .on(t1_sh));
     bar_text #(.X0(466), .Y0(BY2 + 28), .SH(2), .LEN(18)) m_t2_s   (.str("EDIT MAP & RESTART"), .x(x), .y(y), .on(t2_sh));
+
+    // ---------- Speed: "SPEED" and 3 bars, right-aligned with the buttons ----------
+    // The text is gold like the title, with the same 2 px shadow.
+    wire spd_on, spd_sh;
+    bar_text #(.X0(864), .Y0(275), .SH(2), .LEN(5)) m_spd   (.str("SPEED"), .x(x), .y(y), .on(spd_on));
+    bar_text #(.X0(866), .Y0(277), .SH(2), .LEN(5)) m_spd_s (.str("SPEED"), .x(x), .y(y), .on(spd_sh));
+
+    // Bars: 12 px wide, 4 px apart, 12 / 20 / 28 px tall, standing on the
+    // letters' bottom line (y 302) so the tallest is as tall as the text.
+    // Bar k is lit when speed > k. Each bar has the same 2 px shadow.
+    localparam SBX = 1036, SBY = 303;                                 // left edge, line under the bars
+    function sbar;                                                    // is (px, py) in bar k, moved by o?
+        input [10:0] px, py;
+        input [1:0]  k;
+        input [1:0]  o;
+        reg   [10:0] l, h;
+        begin
+            l    = SBX + 16 * k + o;                                  // left edge of bar k
+            h    = 12 + 8 * k;                                        // its height
+            sbar = (px >= l) && (px < l + 12) && (py < SBY + o) && (py >= SBY + o - h);
+        end
+    endfunction
+    wire sb0 = sbar(x, y, 2'd0, 2'd0), sb1 = sbar(x, y, 2'd1, 2'd0), sb2 = sbar(x, y, 2'd2, 2'd0);
+    wire sb_sh  = sbar(x, y, 2'd0, 2'd2) | sbar(x, y, 2'd1, 2'd2) | sbar(x, y, 2'd2, 2'd2);
+    wire sb_bar = sb0 | sb1 | sb2;
+    wire sb_lit = (sb0 && speed >= 2'd1) || (sb1 && speed >= 2'd2) || (sb2 && speed == 2'd3);
 
     // ---------- Pick the colour (first match wins), register it ----------
     always @(posedge clk) begin
         on <= panel;
 
-        if      (title_on)                 rgb <= TITLE;
-        else if (title_sh)                 rgb <= TITLE_SH;
+        if      (title_on | spd_on)        rgb <= TITLE;
+        else if (sb_lit)                   rgb <= SPD_ON;      // speed bars
+        else if (sb_bar)                   rgb <= SPD_OFF;
+        else if (title_sh | spd_sh | sb_sh) rgb <= TITLE_SH;
         else if (b_out)                    rgb <= BTN_OUT;
         else if (t0_on | t1_on | t2_on | g0_on | g1_on | g2_on) rgb <= BTN_TEXT;   // labels + icons
         else if (t0_sh | t1_sh | t2_sh | g0_sh | g1_sh | g2_sh) rgb <= TEXT_SH;    // their shadows
@@ -116,26 +149,25 @@ endmodule
 
 
 //////////////////////////////////////////////////////////////////////////////////
-// menu_icon: a 12 x 12 drawing, each pixel PIX x PIX, so the icon is 12*PIX square.
-//   PIX = 4 (48 px) matches the 32 px text's pixels.
+// menu_icon: one 48 x 48 icon drawn like the font: a 12 x 12 drawing, each
+//   pixel 4 x 4 (the same size as the 32 px text's pixels).
 //   KIND 0 = ring + up arrow, 1 = ring + dot, 2 = ring + down arrow.
 //////////////////////////////////////////////////////////////////////////////////
 module menu_icon #(
     parameter X0   = 0,
     parameter Y0   = 0,
-    parameter KIND = 0,
-    parameter PIX  = 4
+    parameter KIND = 0
 )(
-    input  [10:0] x,
+    input  [10:0] x, 
     input  [10:0] y,
     output        on
 );
-    wire inside = (x >= X0) && (x < X0 + 12*PIX) && (y >= Y0) && (y < Y0 + 12*PIX);
+    wire inside = (x >= X0) && (x < X0 + 48) && (y >= Y0) && (y < Y0 + 48);
 
     wire [10:0] rx  = x - X0;
     wire [10:0] ry  = y - Y0;
-    wire [3:0]  col = rx[7:0] / PIX;    // constant divide: 0 .. 11 inside the icon
-    wire [3:0]  row = ry[7:0] / PIX;
+    wire [3:0]  col = rx[5:2];          // divide by 4: 0 .. 11
+    wire [3:0]  row = ry[5:2];
 
     function [11:0] up_row;
         input [3:0] r;

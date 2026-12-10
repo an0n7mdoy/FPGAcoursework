@@ -466,7 +466,8 @@ drawcon drawcon_inst(
     .pcb_ok(pcb_ok),
     .game_over((state == S_VICT) || (state == S_MENU && match_over)),   // victory screen stays behind the menu
     .vic_cd(state == S_VICT ? timer : 9'd0),
-    .eth_ok(state != S_LOST)
+    .eth_ok(state != S_LOST),
+    .speed(speed)
 );
 vga vga_inst(
     .clk(pixclk),

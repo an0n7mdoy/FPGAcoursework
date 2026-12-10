@@ -31,7 +31,8 @@ module drawcon #(
     input [8:0] vic_cd,
     input flashing,
     input two_flashing,
-    input eth_ok                            // 1 = Ethernet link up (game_fsm not in S_LOST)
+    input eth_ok,                            // 1 = Ethernet link up (game_fsm not in S_LOST)
+    input [1:0] speed
 );
 
 // ---------------- sprite addressing ----------------
@@ -120,6 +121,16 @@ arena_draw arena_inst (
     .rgb        (bg_rgb)
 );
 
+// ---------------sync speed------------------
+// speed comes from the 50 MHz clock: two flip-flops in pixclk first,
+// then 0..2 -> 1..3 lit bars
+reg [1:0] spd_s1 = 2'd1, spd_s2 = 2'd1;
+always @(posedge pixclk) begin
+    spd_s1 <= speed;
+    spd_s2 <= spd_s1;
+end
+wire [1:0] spd_bars = spd_s2 + 2'd1;
+
 // ---------------- information bar (top 100 px) ----------------
 // Fed the next pixel like everything else; its colour output is registered,
 // so it lines up with curr_x. in_bar uses curr_y, which is the same for the
@@ -197,7 +208,8 @@ pause_menu pause_menu_inst (
     .x  (nx),
     .y  (curr_y),
     .rgb(menu_rgb),
-    .on (menu_on)
+    .on (menu_on),
+    .speed(spd_bars)
 );
 
 // ---------------- map config overlays (edit_overlay.v) ----------------
