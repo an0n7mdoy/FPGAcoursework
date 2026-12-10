@@ -7,7 +7,6 @@ module top (
     input [4:0] btn,
     input rst,
     input sw,
-    input [1:0] spd_sw,             // SW14, SW15: how many are up = speed (picked in the pause menu)
     output [3:0] pix_r,
     output [3:0] pix_g,
     output [3:0] pix_b,
@@ -70,14 +69,11 @@ module top (
     // Synchronise the switches to clk
     reg [4:0] bt1 = 0, bt2 = 0;
     reg pl1, player;
-    reg [1:0] ss1 = 0, ss2 = 0;
     always @(posedge clk) begin
         bt1 <= btn;
         bt2 <= bt1;
         pl1 <= sw;
         player <= pl1;
-        ss1 <= spd_sw;
-        ss2 <= ss1;
     end
 
     // Send a frame every 1 ms (50,000 clocks)
@@ -91,6 +87,7 @@ module top (
     //   bt2[0] = BTNC, bt2[1] = BTNU, bt2[2] = BTNL, bt2[3] = BTNR, bt2[4] = BTND
     //   BTNU = pause / CONTINUE      BTNC = START NEW GAME (menu)
     //   BTND = map config (menu)     BTNL = dash, BTNR = recalibrate (in game_top) / reset map (map config)
+    //   BTNR in the pause menu = next speed (slow -> normal -> fast -> slow)
     // Each toggle bit flips once per press and is sent to the other board; game_fsm turns a flip
     // of either board's bit into one request and ignores it in states where it means nothing.
     reg       pause_s  = 1'b0;   // my BTNU toggle bit
@@ -183,27 +180,22 @@ module top (
     );
 
     // ---- Marble speed: picking it and sharing it ----
-    // The number of switches up (SW14, SW15) is the level: none = slow, one (either) = normal,
-    // both = fast. A switch change only counts while the pause menu is open (S_MENU, not map
-    // config), and whoever changed it last wins: a change sets speed here and flips spd_t,
-    // and when the other board's spd_t flips we take its speed.
-    wire [1:0] sw_lvl = {1'b0, ss2[0]} + {1'b0, ss2[1]};
-    reg  [1:0] sw_lvl_q  = 2'd0;  // switch level at the last 16 ms sample
-    reg        sw_seen   = 1'b0;  // 0 until the first sample, so power-up isn't a change
+    // In the pause menu (S_MENU), each BTNR press moves to the next level:
+    // slow -> normal -> fast -> slow. Either player can press it, and the last press
+    // wins: a press sets speed here and flips spd_t, and when the other board's spd_t
+    // flips we take its speed. BTNR still resets the map in S_EDIT, and recalibrates
+    // in play (game_top ignores it in the menu), so the three jobs never clash.
     reg        two_spd_t = 1'b0;  // the other board's toggle bit, as last seen
+    wire [1:0] next_spd  = (speed == 2'd2) ? 2'd0 : speed + 2'd1;
 
     always @(posedge clk) begin
         if (ok && rx_payload[122] != two_spd_t) begin
             two_spd_t <= rx_payload[122];      // the other player picked a speed
             speed     <= rx_payload[101:100];
         end
-        if (timer == 0 && ms == 0) begin       // every 16 ms, like the buttons
-            sw_lvl_q <= sw_lvl;
-            sw_seen  <= 1'b1;
-            if (sw_seen && state == S_MENU && sw_lvl != sw_lvl_q) begin
-                speed <= sw_lvl;               // I picked a speed (wins over a frame in the same clock)
-                spd_t <= ~spd_t;
-            end
+        if (timer == 0 && ms == 0 && state == S_MENU && press[3]) begin   // BTNR, once per press
+            speed <= next_spd;                 // I picked a speed (wins over a frame in the same clock)
+            spd_t <= ~spd_t;
         end
     end
     
