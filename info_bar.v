@@ -14,6 +14,7 @@
 //     1040 - 1041: divider
 //     1096 - 1384: button controls, 32 x 32 icons with the button name under each
 //                  pause (UP)   dash (LEFT)   settings (RIGHT)
+//                  in map config instead: right arrow (RESET)   down arrow (EXIT)
 //     y 96 - 99  : dark line separating the bar from the arena
 //
 //   Timing: like the tile ROMs, give it the NEXT pixel (nx, curr_y). The colour
@@ -32,7 +33,8 @@ module info_bar (
     input [7:0] p1_dash_cd,
     input [7:0] p2_dash_cd,
     output reg [11:0] rgb,         // colour, 1 clock late
-    input player
+    input player,
+    input map_edit                 // 1 = map config: show its two controls on the right
 );
 
     // ---------- Colours (12-bit RGB) ----------
@@ -66,6 +68,8 @@ module info_bar (
     localparam SC_X  = 704;                              // score "P1:P2" (96 px wide)
     // Control icons: column centres 1112, 1240, 1368
     localparam I1_X  = 1096,  I2_X  = 1224,  I3_X = 1352;
+    // Map config controls: column centres 1176, 1304 (centred in the same section)
+    localparam E1_X  = 1160,  E2_X  = 1288;
 
     // ---------- Title animation: marble roll ----------
     // A frame starts when y drops back to 0 (vga holds curr_y at 0 in the
@@ -147,6 +151,10 @@ module info_bar (
     bar_text #(.X0(1096), .Y0(66), .SH(1), .LEN(2))  t_k_left (.str("UP"),    .x(x), .y(y), .on(k_left_on));
     bar_text #(.X0(1208), .Y0(66), .SH(1), .LEN(4))  t_k_cent (.str("LEFT"),  .x(x), .y(y), .on(k_centre_on));
     bar_text #(.X0(1328), .Y0(66), .SH(1), .LEN(5))  t_k_up   (.str("RIGHT"), .x(x), .y(y), .on(k_up_on));
+    // Map config: names under the two arrows
+    wire k_reset_on, k_exit_on;
+    bar_text #(.X0(1136), .Y0(66), .SH(1), .LEN(5))  t_k_rst  (.str("RESET"), .x(x), .y(y), .on(k_reset_on));
+    bar_text #(.X0(1272), .Y0(66), .SH(1), .LEN(4))  t_k_exit (.str("EXIT"),  .x(x), .y(y), .on(k_exit_on));
 
     // ---------- Hearts (32 x 32 each) ----------
     wire [5:0] h_on, h_hi;
@@ -180,6 +188,10 @@ module info_bar (
     bar_icon #(.X0(I1_X), .KIND(0)) i_pause (.x(x), .y(y), .main(pause_m), .acc(pause_a));
     bar_icon #(.X0(I2_X), .KIND(1)) i_dash  (.x(x), .y(y), .main(dash_m),  .acc(dash_a));
     bar_icon #(.X0(I3_X), .KIND(2)) i_cal   (.x(x), .y(y), .main(cal_m),   .acc(cal_a));
+    // Map config: right arrow (RESET) and down arrow (EXIT), each in a ring
+    wire rst_m, rst_a, exit_m, exit_a;
+    bar_icon #(.X0(E1_X), .KIND(3)) i_rst   (.x(x), .y(y), .main(rst_m),   .acc(rst_a));
+    bar_icon #(.X0(E2_X), .KIND(4)) i_exit  (.x(x), .y(y), .main(exit_m),  .acc(exit_a));
 
     // DASH CD BARS:
     reg [5:0] p1_fill, p2_fill;
@@ -231,7 +243,13 @@ module info_bar (
         else if (d1_in | d2_in)          rgb <= DASH_EMPTY;
         else if (d1_box)                 rgb <= p1_col;      // outline in the player's colour
         else if (d2_box)                 rgb <= p2_col;
-        // control icons
+        // control icons: map config shows RESET / EXIT, the game shows pause / dash / settings
+        else if (map_edit) begin
+            if      (rst_m | exit_m)         rgb <= ICON;       // arrows
+            else if (rst_a | exit_a)         rgb <= ICON_DIM;   // rings
+            else if (k_reset_on | k_exit_on) rgb <= KEY_COL;
+            else                             rgb <= BG;
+        end
         else if (pause_m)                rgb <= ICON;       // pause bars
         else if (pause_a)                rgb <= ICON_DIM;   // pause frame
         else if (dash_m)                 rgb <= MY_COL;      // the ball, in this board's colour
@@ -246,7 +264,8 @@ endmodule
 
 //////////////////////////////////////////////////////////////////////////////////
 // bar_icon: one 32 x 32 control icon (16 x 16 drawing, each pixel 2 x 2).
-//   KIND 0 = pause, 1 = dash (ball with speed trail), 2 = settings (gear)
+//   KIND 0 = pause, 1 = dash (ball with speed trail), 2 = settings (gear),
+//        3 = right arrow in a ring, 4 = down arrow in a ring (map config)
 //   main / acc = the two colours of the drawing.
 //////////////////////////////////////////////////////////////////////////////////
 module bar_icon #(
@@ -335,9 +354,57 @@ module bar_icon #(
         endcase
     endfunction
 
-    // KIND is a constant, so only one of the three tables is built
+    function [31:0] right_row;   // {main = arrow, accent = ring} for one 16-pixel row
+        input [3:0] r;
+        case (r)
+            4'd0 : right_row = {16'b0000000000000000, 16'b0000011111100000};
+            4'd1 : right_row = {16'b0000000000000000, 16'b0001100000011000};
+            4'd2 : right_row = {16'b0000000000000000, 16'b0010000000000100};
+            4'd3 : right_row = {16'b0000000010000000, 16'b0100000000000010};
+            4'd4 : right_row = {16'b0000000011000000, 16'b0100000000000010};
+            4'd5 : right_row = {16'b0000000011100000, 16'b1000000000000001};
+            4'd6 : right_row = {16'b0000000011110000, 16'b1000000000000001};
+            4'd7 : right_row = {16'b0001111111111000, 16'b1000000000000001};
+            4'd8 : right_row = {16'b0001111111111000, 16'b1000000000000001};
+            4'd9 : right_row = {16'b0000000011110000, 16'b1000000000000001};
+            4'd10: right_row = {16'b0000000011100000, 16'b1000000000000001};
+            4'd11: right_row = {16'b0000000011000000, 16'b0100000000000010};
+            4'd12: right_row = {16'b0000000010000000, 16'b0100000000000010};
+            4'd13: right_row = {16'b0000000000000000, 16'b0010000000000100};
+            4'd14: right_row = {16'b0000000000000000, 16'b0001100000011000};
+            4'd15: right_row = {16'b0000000000000000, 16'b0000011111100000};
+            default: right_row = 32'd0;
+        endcase
+    endfunction
+
+    function [31:0] down_row;   // {main = arrow, accent = ring} for one 16-pixel row
+        input [3:0] r;
+        case (r)
+            4'd0 : down_row = {16'b0000000000000000, 16'b0000011111100000};
+            4'd1 : down_row = {16'b0000000000000000, 16'b0001100000011000};
+            4'd2 : down_row = {16'b0000000000000000, 16'b0010000000000100};
+            4'd3 : down_row = {16'b0000000110000000, 16'b0100000000000010};
+            4'd4 : down_row = {16'b0000000110000000, 16'b0100000000000010};
+            4'd5 : down_row = {16'b0000000110000000, 16'b1000000000000001};
+            4'd6 : down_row = {16'b0000000110000000, 16'b1000000000000001};
+            4'd7 : down_row = {16'b0000000110000000, 16'b1000000000000001};
+            4'd8 : down_row = {16'b0001111111111000, 16'b1000000000000001};
+            4'd9 : down_row = {16'b0000111111110000, 16'b1000000000000001};
+            4'd10: down_row = {16'b0000011111100000, 16'b1000000000000001};
+            4'd11: down_row = {16'b0000001111000000, 16'b0100000000000010};
+            4'd12: down_row = {16'b0000000110000000, 16'b0100000000000010};
+            4'd13: down_row = {16'b0000000000000000, 16'b0010000000000100};
+            4'd14: down_row = {16'b0000000000000000, 16'b0001100000011000};
+            4'd15: down_row = {16'b0000000000000000, 16'b0000011111100000};
+            default: down_row = 32'd0;
+        endcase
+    endfunction
+
+    // KIND is a constant, so only one of the tables is built
     wire [31:0] line = (KIND == 0) ? pause_row(row) :
-                       (KIND == 1) ? dash_row(row)  : calib_row(row);
+                       (KIND == 1) ? dash_row(row)  :
+                       (KIND == 2) ? calib_row(row) :
+                       (KIND == 3) ? right_row(row) : down_row(row);
 
     assign main = inside && line[16 + (4'd15 - col)];   // bit 15 of each half = left pixel
     assign acc  = inside && line[      (4'd15 - col)];

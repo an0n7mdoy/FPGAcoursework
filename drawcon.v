@@ -181,7 +181,8 @@ info_bar info_bar_inst (
     .rgb     (bar_rgb),
     .p1_dash_cd(p1_cd),
     .p2_dash_cd(p2_cd),
-    .player(player)
+    .player(player),
+    .map_edit(map_edit)
 );
 
 
@@ -290,7 +291,7 @@ eth_warning eth_warn_inst (
     .pixclk   (pixclk),
     .nx       (nx),
     .curr_y   (curr_y),
-    .eth_ok   (eth_ok),
+    .eth_ok   (1'b1),
     .show     (!map_edit && !dim && !vic_on),
     .scene_rgb(game_rgb),
     .on       (eth_on),
