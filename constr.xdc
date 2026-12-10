@@ -248,9 +248,14 @@ set_property IOB TRUE [get_ports { ETH_TXEN ETH_TXD[*] ETH_CRSDV ETH_RXD[*] }];
 #set_property -dict { PACKAGE_PIN M14   IOSTANDARD LVCMOS33 } [get_ports { QSPI_DQ[3] }]; #IO_L2N_T0_D03_14 Sch=qspi_dq[3]
 #set_property -dict { PACKAGE_PIN L13   IOSTANDARD LVCMOS33 } [get_ports { QSPI_CSN }]; #IO_L6P_T0_FCS_B_14 Sch=qspi_csn
 
+# Two primary clocks sit on CLK100MHZ (sys_clk_pin above + the clock wizard's own),
+# so Vivado makes a _1 copy of every MMCM output: list both copies in each group.
 set_clock_groups -asynchronous \
-    -group [get_clocks clk_out3_clk_wiz_0] \
-    -group [get_clocks {sys_clk_pin clk_out1_clk_wiz_0}]
+    -group [get_clocks {clk_out3_clk_wiz_0 clk_out3_clk_wiz_0_1}] \
+    -group [get_clocks {sys_clk_pin CLK100MHZ clk_out1_clk_wiz_0 clk_out1_clk_wiz_0_1}]
+
+# VGA outputs are registered in vga.v: pack those flip-flops into the IO blocks
+set_property IOB TRUE [get_ports {pix_r[*] pix_g[*] pix_b[*] hsync vsync}]
 
 
 

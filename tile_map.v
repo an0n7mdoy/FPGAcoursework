@@ -1,16 +1,23 @@
 `timescale 1ns / 1ps
 
-module tile_map (
+// PIPE = 0: tile_type / in_map / raised / wall_nb 1 clock late, u / v same clock
+//           (game_top's collision probes rely on this)
+// PIPE = 1: one extra register stage for the 106 MHz pixel path in drawcon:
+//           tile_type / in_map / raised / wall_nb 2 clocks late, u / v 1 clock late.
+//           Feed it the pixel two ahead (curr_x + 2) and everything lines up as before.
+module tile_map #(
+    parameter PIPE = 0
+)(
     input          clk,
-    input   [10:0] px,        // current pixel x (0..1439)
-    input   [10:0] py,        // current pixel y (0..899)
+    input   [10:0] px,        // pixel x (0..1439)
+    input   [10:0] py,        // pixel y (0..899)
     input [359:0] map,
-    output reg  [1:0]  tile_type, // see localparams below (1 clock late)
-    output reg         in_map,    // 1 if pixel lies inside the tile area (1 clock late)
-    output reg  [7:0]  raised,    // neighbour isn't lava: {N, S, W, E, NW, NE, SW, SE} (1 clock late)
-    output reg  [2:0]  wall_nb,   // neighbour is a spike wall: {N, W, NW} (1 clock late)
-    output  [6:0]  u,         // x inside the tile (0..79), same clock
-    output  [6:0]  v          // y inside the tile (0..79), same clock
+    output reg  [1:0]  tile_type, // see localparams below
+    output reg         in_map,    // 1 if pixel lies inside the tile area
+    output reg  [7:0]  raised,    // neighbour isn't lava: {N, S, W, E, NW, NE, SW, SE}
+    output reg  [2:0]  wall_nb,   // neighbour is a spike wall: {N, W, NW}
+    output      [6:0]  u,         // x inside the tile (0..79)
+    output      [6:0]  v          // y inside the tile (0..79)
 );
 
     // Tile encodings
@@ -24,21 +31,7 @@ module tile_map (
     localparam TILE     = 80;     // the divide below assumes 80 (= 16 * 5)
     localparam Y_OFFSET = 100;
 
-    // ---------- Map definition ----------
-//    reg [359:0] map = {
-//        36'h802AAA802,   //[359:324] 9  L....LLLLLLLL....L
-//        36'h801050416,   //[323:288] 8  L##..#..##..#....L
-//        36'h900100006,   //[287:252] 7  L#........#.....#L
-//        36'h900740016,   //[251:216] 6  L##......#W#....#L
-//        36'h800000002,   //[215:180] 5  L................L
-//        36'h803C00002,   //[179:144] 4  L..........WW....L
-//        36'h801400012,   //[143:108] 3  L.#........##....L
-//        36'h900000006,   //[107:72 ] 2  L#..............#L
-//        36'h801050412,   //[71 :36 ] 1  L.#..#..##..#....L
-//        36'h802AAA802    //[35 :0  ] 0  L....LLLLLLLL....L
-//    };
-
-    // ---------- Pixel -> tile lookup ----------
+    // ================= stage 1: pixel -> tile index and neighbour indexes =================
     // x / 80 == (x / 16) / 5: a free shift, then a small 7-bit divide by 5.
     wire [10:0] y_rel    = py - Y_OFFSET;
     wire [4:0]  tile_col = px[10:4]    / 7'd5;
@@ -53,43 +46,75 @@ module tile_map (
     wire [10:0] row80    = ({6'd0, tile_row} << 6) + ({6'd0, tile_row} << 4);
     wire [10:0] u_full   = px    - col80;
     wire [10:0] v_full   = y_rel - row80;
-    assign u = u_full[6:0];
-    assign v = v_full[6:0];
 
-    // ---------- Neighbour lookups (for the edge shading in drawcon) ----------
-    // A neighbour off the edge of the map counts as lava, so the outside of
-    // the arena gets no shading. The index wraps on the edge rows/columns, but
-    // those lookups are masked by the has_* flags.
+    // Neighbours (for the edge shading in drawcon). A neighbour off the edge of
+    // the map counts as lava, so the outside of the arena gets no shading. The
+    // index wraps on the edge rows/columns, but those lookups are masked by has_*.
     wire has_n = (tile_row != 5'd0);
     wire has_s = (tile_row != ROWS - 1);
     wire has_w = (tile_col != 5'd0);
     wire has_e = (tile_col != COLS - 1);
 
-    wire [1:0] t_n  = map[{index - 8'd18, 1'b0} +: 2];
-    wire [1:0] t_s  = map[{index + 8'd18, 1'b0} +: 2];
-    wire [1:0] t_w  = map[{index - 8'd1,  1'b0} +: 2];
-    wire [1:0] t_e  = map[{index + 8'd1,  1'b0} +: 2];
-    wire [1:0] t_nw = map[{index - 8'd19, 1'b0} +: 2];
-    wire [1:0] t_ne = map[{index - 8'd17, 1'b0} +: 2];
-    wire [1:0] t_sw = map[{index + 8'd17, 1'b0} +: 2];
-    wire [1:0] t_se = map[{index + 8'd19, 1'b0} +: 2];
+    // stage-1 results: registered when PIPE = 1, straight through when PIPE = 0
+    reg        s_valid, s_hn, s_hs, s_hw, s_he;
+    reg [7:0]  s_i, s_in, s_is, s_iw, s_ie, s_inw, s_ine, s_isw, s_ise;
+    reg [6:0]  s_u, s_v;
 
-always @(posedge clk) begin
-    in_map    <= valid;
-    tile_type <= valid ? map[{index, 1'b0} +: 2] : FLOOR;   // {index,0} = index*2
-    raised    <= !valid ? 8'd0 : {
-                 has_n          && (t_n  != LAVA),
-                 has_s          && (t_s  != LAVA),
-                 has_w          && (t_w  != LAVA),
-                 has_e          && (t_e  != LAVA),
-                 has_n && has_w && (t_nw != LAVA),
-                 has_n && has_e && (t_ne != LAVA),
-                 has_s && has_w && (t_sw != LAVA),
-                 has_s && has_e && (t_se != LAVA) };
-    wall_nb   <= !valid ? 3'd0 : {
-                 has_n          && (t_n  == SPIKE),
-                 has_w          && (t_w  == SPIKE),
-                 has_n && has_w && (t_nw == SPIKE) };
-end
+    generate if (PIPE) begin : g_pipe
+        always @(posedge clk) begin
+            s_valid <= valid;
+            s_hn <= has_n;  s_hs <= has_s;  s_hw <= has_w;  s_he <= has_e;
+            s_i   <= index;
+            s_in  <= index - 8'd18;  s_is  <= index + 8'd18;
+            s_iw  <= index - 8'd1;   s_ie  <= index + 8'd1;
+            s_inw <= index - 8'd19;  s_ine <= index - 8'd17;
+            s_isw <= index + 8'd17;  s_ise <= index + 8'd19;
+            s_u <= u_full[6:0];
+            s_v <= v_full[6:0];
+        end
+    end else begin : g_comb
+        always @* begin
+            s_valid = valid;
+            s_hn = has_n;  s_hs = has_s;  s_hw = has_w;  s_he = has_e;
+            s_i   = index;
+            s_in  = index - 8'd18;  s_is  = index + 8'd18;
+            s_iw  = index - 8'd1;   s_ie  = index + 8'd1;
+            s_inw = index - 8'd19;  s_ine = index - 8'd17;
+            s_isw = index + 8'd17;  s_ise = index + 8'd19;
+            s_u = u_full[6:0];
+            s_v = v_full[6:0];
+        end
+    end endgenerate
+
+    assign u = s_u;
+    assign v = s_v;
+
+    // ================= stage 2: read the map, register the results =================
+    wire [1:0] t_n  = map[{s_in,  1'b0} +: 2];
+    wire [1:0] t_s  = map[{s_is,  1'b0} +: 2];
+    wire [1:0] t_w  = map[{s_iw,  1'b0} +: 2];
+    wire [1:0] t_e  = map[{s_ie,  1'b0} +: 2];
+    wire [1:0] t_nw = map[{s_inw, 1'b0} +: 2];
+    wire [1:0] t_ne = map[{s_ine, 1'b0} +: 2];
+    wire [1:0] t_sw = map[{s_isw, 1'b0} +: 2];
+    wire [1:0] t_se = map[{s_ise, 1'b0} +: 2];
+
+    always @(posedge clk) begin
+        in_map    <= s_valid;
+        tile_type <= s_valid ? map[{s_i, 1'b0} +: 2] : FLOOR;   // {index,0} = index*2
+        raised    <= !s_valid ? 8'd0 : {
+                     s_hn         && (t_n  != LAVA),
+                     s_hs         && (t_s  != LAVA),
+                     s_hw         && (t_w  != LAVA),
+                     s_he         && (t_e  != LAVA),
+                     s_hn && s_hw && (t_nw != LAVA),
+                     s_hn && s_he && (t_ne != LAVA),
+                     s_hs && s_hw && (t_sw != LAVA),
+                     s_hs && s_he && (t_se != LAVA) };
+        wall_nb   <= !s_valid ? 3'd0 : {
+                     s_hn         && (t_n  == SPIKE),
+                     s_hw         && (t_w  == SPIKE),
+                     s_hn && s_hw && (t_nw == SPIKE) };
+    end
 
 endmodule

@@ -102,23 +102,25 @@ marble marble_inst (
 );
 
 // ---------------- arena tiles ----------------
-// Same trick as the marbles: look up the NEXT pixel (nx, curr_y). The ROMs
-// answer one clock later, and tile_map's tile_type / in_map are registered,
-// so all of them line up with curr_x on the following clock.
+// tile_map runs with PIPE = 1 (an extra register stage, so its map lookups fit
+// in one 106 MHz clock), so feed it the pixel TWO ahead. Its u / v come out one
+// clock later, i.e. for nx, like the marble addresses; the ROMs answer one clock
+// after that, together with tile_type / in_map / raised / wall_nb, all lined up
+// with curr_x.
 localparam [1:0] FLOOR  = 2'd0,             // must match tile_map.v
                  SPIKE  = 2'd1,
                  LAVA   = 2'd2,
                  PUDDLE = 2'd3;
 
-wire [1:0] tile_type;                       // 1 clock late (registered in tile_map)
-wire       in_map;                          // 1 clock late
-wire [6:0] u, v;                            // position inside the tile, this clock
-wire [7:0] raised;                          // {N,S,W,E,NW,NE,SW,SE} neighbour isn't lava (1 clock late)
-wire [2:0] wall_nb;                         // {N,W,NW} neighbour is a spike wall (1 clock late)
+wire [1:0] tile_type;                       // for curr_x
+wire       in_map;                          // for curr_x
+wire [6:0] u, v;                            // position inside the tile, for nx
+wire [7:0] raised;                          // {N,S,W,E,NW,NE,SW,SE} neighbour isn't lava, for curr_x
+wire [2:0] wall_nb;                         // {N,W,NW} neighbour is a spike wall, for curr_x
 
-tile_map tile_map_inst (
+tile_map #(.PIPE(1)) tile_map_inst (
     .clk      (pixclk),
-    .px       (nx),
+    .px       (curr_x + 11'd2),
     .py       (curr_y),
     .tile_type(tile_type),
     .in_map   (in_map),

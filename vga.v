@@ -57,15 +57,28 @@ wire frame_end = (vcount == 10'd931);
 //    );
 
 
-//hsync vsync assing combinational
-assign hsync = ((hcount >= 11'd0) && (hcount <= 11'd151));
-assign vsync = ((vcount >= 10'd0) && (vcount <= 10'd2));
-assign display_region = (hcount >= 11'd384) && (hcount <= 11'd1823) && (vcount >= 10'd31) && (vcount <= 10'd930);
+wire hsync_c        = ((hcount >= 11'd0) && (hcount <= 11'd151));
+wire vsync_c        = ((vcount >= 10'd0) && (vcount <= 10'd2));
+wire display_region = (hcount >= 11'd384) && (hcount <= 11'd1823) && (vcount >= 10'd31) && (vcount <= 10'd930);
 
-//pix assign combinational
-assign pix_r = (display_region) ? draw_r : 4'b0000; 
-assign pix_g = (display_region) ? draw_g : 4'b0000;
-assign pix_b = (display_region) ? draw_b : 4'b0000;
+// Colour and syncs all registered on the same edge: the pins change together,
+// and drawcon's colour logic gets a full clock (it used to run straight to the pins).
+// Everything is one clock later than hcount/vcount, so the picture doesn't move.
+reg [3:0] pix_r_q = 4'd0, pix_g_q = 4'd0, pix_b_q = 4'd0;
+reg       hsync_q = 1'b0, vsync_q = 1'b0;
+always @(posedge clk) begin
+    pix_r_q <= display_region ? draw_r : 4'b0000;
+    pix_g_q <= display_region ? draw_g : 4'b0000;
+    pix_b_q <= display_region ? draw_b : 4'b0000;
+    hsync_q <= hsync_c;
+    vsync_q <= vsync_c;
+end
+
+assign pix_r = pix_r_q;
+assign pix_g = pix_g_q;
+assign pix_b = pix_b_q;
+assign hsync = hsync_q;
+assign vsync = vsync_q;
 
 //hcount synchronous
     always@(posedge clk) begin
