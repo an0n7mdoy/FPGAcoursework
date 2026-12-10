@@ -276,8 +276,8 @@ always @(posedge clk) tick_sr <= {tick_sr[1:0], tick};
 wire move = tick_sr[2];
 localparam [2:0] WIN_SCORE = 3'd5;
 // 1 = P1 (player 0) won, 2 = P2 (player 1) won, 0 = match on; holds through the final 2 s pause
-wire [1:0] win = (score    == WIN_SCORE) ? (player ? 2'd2 : 2'd1) :
-                 (twoscore == WIN_SCORE) ? (player ? 2'd1 : 2'd2) : 2'd0;
+wire [1:0] win = (score    >= WIN_SCORE) ? (player ? 2'd2 : 2'd1) :
+                 (twoscore >= WIN_SCORE) ? (player ? 2'd1 : 2'd2) : 2'd0;
 always @(posedge clk) begin
 
     if (!rst || ng) begin
@@ -297,7 +297,7 @@ always @(posedge clk) begin
                 blkhit   <= 0;                        // don't let the frozen hit/dash leak into the next round
                 blkdash_cd  <= 0;
             end
-            else if (lives == 0 || (twolives == 0 && armed)) begin
+            else if (win == 0 && (lives == 0 || (twolives == 0 && armed))) begin 
                 round_cd <= 7'd120;                   // 2 s pause, marbles frozen
                 armed    <= 0;
                 if (lives != 0) score <= score + 1;   // they ran out and I didn't; both at 0 = draw
@@ -309,7 +309,7 @@ always @(posedge clk) begin
             lives <= 2'd3; 
             if (win != 0) score <= 3'd0;
         end
-        else if (tick && in_lava && !map_edit) lives <= 0;
+       else if (tick && in_lava && !map_edit && win == 0) lives <= 0;
 
     end
     if (!rst || new_round || ng) begin
@@ -320,7 +320,7 @@ always @(posedge clk) begin
         dash_prev <= 1;  
         dash_cd <= 0;
         inv_cd <= 0;
-    end else if (tick && !frozen && ~pause) begin
+    end else if (tick && !frozen && ~pause && win == 0) begin
     
         dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // BTNL, new press only
         dash_prev <= btn[2];
