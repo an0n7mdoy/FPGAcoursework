@@ -98,6 +98,9 @@ module top (
 
     reg twopcbconn = 1'b0;
 
+    wire game_over, vic_done;   // from game_top
+    reg  vd_q = 1'b0;           // vic_done at the last 16 ms sample
+    
     reg [3:0] ms   = 0;
     reg [4:0] pb_q = 0;
     wire [4:0] press = bt2 & ~pb_q;
@@ -106,6 +109,7 @@ module top (
         ms <= ms + 1;
         if (ms == 0) begin                         // every 16 ms
             pb_q <= bt2;
+            vd_q <= vic_done;
             if (map_edit) begin
                 // leave map configuring: BTND again, or the other player pressed CONTINUE
                 if (press[4]) me_s <= ~me_s;
@@ -113,7 +117,9 @@ module top (
                 if (press[1] || (paused && press[0]))
                     pause_s <= ~pause_s;                     // BTNU pause / CONTINUE; new game also starts play
                 if (paused && press[0]) ng_s     <= ~ng_s;   // START NEW GAME
+                if (paused && press[1] && game_over) ng_s <= ~ng_s;   // CONTINUE after a win = new game too
                 if (paused && press[4]) me_s <= ~me_s;    // EDIT MAP
+                if (vic_done && !vd_q && !paused && !player) pause_s <= ~pause_s;
             end
         end
     end
@@ -131,7 +137,7 @@ module top (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-                .payload ({269'd0, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+        .payload ({269'd0, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -189,7 +195,7 @@ module top (
                 twome      <= rx_payload[96];
                 twong      <= rx_payload[95];
                 twopause   <= rx_payload[84];
-                twoscore   <= rx_payload[83:81];
+                if (!game_over) twoscore <= rx_payload[83:81];   // keep the final score on the victory screen
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
                 twohit     <= rx_payload[70];
@@ -242,7 +248,9 @@ module top (
         .map_edit(map_edit),
         .pcb_ok(pcb_ok),
         .blkflash(blkflash),
-        .twoflash(twoflash)
+        .twoflash(twoflash),
+        .game_over(game_over),
+        .vic_done(vic_done)
     );
     
     seg7_hex display (
