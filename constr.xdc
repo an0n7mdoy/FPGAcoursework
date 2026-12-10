@@ -5,7 +5,7 @@
 
 ## Clock signal
 set_property -dict { PACKAGE_PIN E3    IOSTANDARD LVCMOS33 } [get_ports { CLK100MHZ }]; #IO_L12P_T1_MRCC_35 Sch=clk100mhz
-create_clock -add -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports {CLK100MHZ}];
+create_clock -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports {CLK100MHZ}];
 
 
 ##Switches
@@ -249,8 +249,11 @@ set_property IOB TRUE [get_ports { ETH_TXEN ETH_TXD[*] ETH_CRSDV ETH_RXD[*] }];
 #set_property -dict { PACKAGE_PIN L13   IOSTANDARD LVCMOS33 } [get_ports { QSPI_CSN }]; #IO_L6P_T0_FCS_B_14 Sch=qspi_csn
 
 set_clock_groups -asynchronous \
-    -group [get_clocks clk_out3_clk_wiz_0] \
-    -group [get_clocks {sys_clk_pin clk_out1_clk_wiz_0}]
+    -group [get_clocks {clk_out3_clk_wiz_0 clk_out3_clk_wiz_0_1}] \
+    -group [get_clocks {sys_clk_pin CLK100MHZ clk_out1_clk_wiz_0 clk_out1_clk_wiz_0_1}]
+
+# VGA outputs are registered in vga.v: pack those flip-flops into the IO blocks
+set_property IOB TRUE [get_ports {pix_r[*] pix_g[*] pix_b[*] hsync vsync}]
 
 
 
