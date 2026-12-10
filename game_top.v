@@ -189,9 +189,9 @@ wire diag  = act_x & act_y;
 
 // acceleration multiplier for each speed level (2 = the original feel); keep each at 22 or less
 // full tilt = 45 counts * MUL / 256 px/frame^2: 2 -> 0.35, 3 -> 0.53, 4 -> 0.70
-localparam signed [5:0] MUL_SLOW = 6'sd2,
-                        MUL_NORM = 6'sd3,
-                        MUL_FAST = 6'sd4;
+localparam signed [5:0] MUL_SLOW = 6'sd1,
+                        MUL_NORM = 6'sd2,
+                        MUL_FAST = 6'sd5;
 wire signed [5:0]  mul       = (speed == 2'd0) ? MUL_SLOW :
                                (speed == 2'd2) ? MUL_FAST : MUL_NORM;
 wire signed [10:0] acc_x_lin = shp_x * mul;
@@ -213,9 +213,9 @@ localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
 // dash speed for each speed level, 256 = 1 px/frame. Scaled like the acceleration
 // (MUL 2 : 3 : 4), so a dash feels the same size next to normal movement at every
 // level. Keep each at 8000 or less (dvx / dvy are 14-bit signed).
-localparam [12:0] DASH_SLOW = 13'd3600,     // ~14 px/frame (the original)
-                  DASH_NORM = 13'd5400,     // ~21 px/frame
-                  DASH_FAST = 13'd7200;     // ~28 px/frame
+localparam [12:0] DASH_SLOW = 13'D2600,     // ~14 px/frame (the original)
+                  DASH_NORM = 13'd3600,     // ~21 px/frame
+                  DASH_FAST = 13'd7800;     // ~28 px/frame
 wire [12:0] dash_v = (speed == 2'd0) ? DASH_SLOW :
                      (speed == 2'd2) ? DASH_FAST : DASH_NORM;
 wire signed [27:0] DASH2 = $signed({15'd0, dash_v}) * $signed({15'd0, dash_v});   // dash speed squared
@@ -223,8 +223,8 @@ wire signed [27:0] DASH2 = $signed({15'd0, dash_v}) * $signed({15'd0, dash_v}); 
 // friction when there is no tilt: each frame v loses v / 2^FRIC_*, so a bigger
 // number = less friction (slides further). 6 = the original feel (keeps 63/64).
 //   4 -> keeps 15/16   5 -> 31/32   6 -> 63/64   7 -> 127/128   8 -> 255/256
-localparam [3:0] FRIC_SLOW = 4'd5,          // more grip at slow speed
-                 FRIC_NORM = 4'd6,
+localparam [3:0] FRIC_SLOW = 4'd4,          // more grip at slow speed
+                 FRIC_NORM = 4'd5,
                  FRIC_FAST = 4'd7;          // slides further at fast speed
 wire [3:0] fsh = (speed == 2'd0) ? FRIC_SLOW :
                  (speed == 2'd2) ? FRIC_FAST : FRIC_NORM;
