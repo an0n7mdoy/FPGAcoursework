@@ -31,7 +31,7 @@ module drawcon #(
     input [8:0] vic_cd,
     input flashing,
     input two_flashing,
-    input eth_ok                            // 1 = Ethernet link up (tie to 1'b1 until it exists)
+    input eth_ok                            // 1 = Ethernet link up (game_fsm not in S_LOST)
 );
 
 // ---------------- sprite addressing ----------------
@@ -291,7 +291,7 @@ eth_warning eth_warn_inst (
     .pixclk   (pixclk),
     .nx       (nx),
     .curr_y   (curr_y),
-    .eth_ok   (1'b1),
+    .eth_ok   (eth_ok),
     .show     (!map_edit && !dim && !vic_on),
     .scene_rgb(game_rgb),
     .on       (eth_on),

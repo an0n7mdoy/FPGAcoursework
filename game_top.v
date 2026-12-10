@@ -7,7 +7,7 @@
 //   - friction when there is no tilt on an axis
 //   - speed level (slow / normal / fast, shared by both boards) sets the
 //     acceleration, max speed, friction and dash speed: see SPEED_SWITCHES.md
-//   - BTN[0] (centre) still respawns the block
+//   - game flow (menu, rounds, victory) comes from game_fsm: physics runs only in S_PLAY
 //
 //   Assumes clk = 100 MHz. For another clock change TICK_DIV = clk_hz / 60.
 //////////////////////////////////////////////////////////////////////////////////
@@ -33,7 +33,7 @@ module game_top #(
     output reg signed [23:0] fvel_x, fvel_y,
     output reg blkhit,
     output reg [1:0] blklives,
-    output reg [2:0] blkscore,
+    input  [2:0] blkscore,          // my score, kept by player 0's game_fsm
     output reg [7:0] blkdash_cd,
     output [3:0] pix_r,
     output [3:0] pix_g,
@@ -49,20 +49,25 @@ module game_top #(
     input [3:0] mrow,
     input [4:0] mcol,
     input mchange,
-    input pause,
-    input newgame,
-    input map_edit,
     input [1:0] mapreset,       // {other board, mine} reset-map toggle bits: a flip of either = reset
     input pcb_ok,
-    output reg game_over = 1'b0,   // someone reached 5: victory screen, then menu
-    output vic_done,                // the 5 s victory screen has finished
+    // game flow, from game_fsm (states in game_states.vh)
+    input  [2:0] state,
+    input  [8:0] timer,             // COUNT / ROUND / VICT countdown, in ticks
+    input        match_over,        // someone reached 5
+    input        respawn_t,         // flips on every new round / new match: respawn
+    output reg   tick,              // 60 Hz enable, also times game_fsm
     input  twoflash,
     output blkflash,
     input  [1:0] speed              // 0 = slow, 1 = normal, 2 = fast (same on both boards)
 );
 
+`include "game_states.vh"
+
 reg [1:0] lives = 2'd3;
-reg [2:0] score = 3'd0;
+wire play     = (state == S_PLAY);
+wire map_edit = (state == S_EDIT);
+wire pause    = (state == S_MENU) || map_edit;
 //internal wires
 wire [3:0] draw_r;
 wire [3:0] draw_g;
@@ -106,7 +111,6 @@ adxl362_ctrl #(.CLK_DIV(25)) acl_inst (
 // 60 Hz physics tick (enable pulse in the clk domain)
 //------------------------------------------------------------------
 reg [20:0] tick_cnt;
-reg        tick;
 
 always @(posedge clk) begin
     if (!rst) begin
@@ -137,15 +141,10 @@ always @(posedge clk) begin
     end
 end
 
-// START NEW GAME: newgame flips once per press. Sync it to clk, then turn each flip into a 1-clock pulse.
-(* ASYNC_REG = "TRUE" *) reg ng_s1 = 1'b0, ng_s2 = 1'b0;
-reg ng_s3 = 1'b0;
-always @(posedge clk) begin
-    ng_s1 <= newgame;
-    ng_s2 <= ng_s1;
-    ng_s3 <= ng_s2;
-end
-wire ng = (ng_s2 ^ ng_s3) || mr;   // a map reset counts as a map change: scores restart too
+// respawn_t flips on every new round and new match (player 0 decides, player 1 copies it)
+reg  resp_q = 1'b0;
+always @(posedge clk) resp_q <= respawn_t;
+wire respawn = respawn_t ^ resp_q;
 
 
 //------------------------------------------------------------------
@@ -299,17 +298,7 @@ reg [7:0] dash_cd;
 wire dashing = (dash_cd > 8'd140);
 wire twodash = (twodash_cd > 8'd140);
 reg [5:0] inv_cd;
-reg [6:0] round_cd;                                  // pause between rounds, in ticks
-
-reg [8:0] vic_cd = 9'd0;                        // victory screen countdown, 300 ticks = 5 s
-assign vic_done = game_over && (vic_cd == 9'd0);
-
-reg [6:0] respawn_cd;
-assign blkflash = (inv_cd != 0) || (respawn_cd != 0);   // invulnerable or about to respawn
-reg        armed;                                     // round_over must clear before the next round can end
-wire round_over = (lives == 0) || (twolives == 0);
-wire new_round  = tick && (round_cd == 7'd1);         // round-end animation done: respawn, start the countdown
-wire frozen     = (round_cd != 0) || (respawn_cd != 0) || game_over;
+assign blkflash = (inv_cd != 0) || (state == S_COUNT);   // invulnerable or getting ready
 
 reg signed [23:0] pos_x, pos_y;
 reg signed [23:0] nvx, nvy;
@@ -346,59 +335,24 @@ wire wall_y  = (ty0 == T_SPIKE) || (ty1 == T_SPIKE);
 reg [2:0] tick_sr;
 always @(posedge clk) tick_sr <= {tick_sr[1:0], tick};
 wire move = tick_sr[2];
-localparam [2:0] WIN_SCORE = 3'd5;
-// 1 = P1 (player 0) won, 2 = P2 (player 1) won, 0 = match on; holds through the final 2 s pause
-wire [1:0] win = (score    == WIN_SCORE) ? (player ? 2'd2 : 2'd1) :
-                 (twoscore == WIN_SCORE) ? (player ? 2'd1 : 2'd2) : 2'd0;
 always @(posedge clk) begin
+    if (tick) blklives <= lives;                      // what game_fsm and the other board see
 
-    if (!rst || ng) begin
-        score <= 0; lives <= 2'd3; round_cd <= 7'd0; respawn_cd <= 7'd120; armed <= 0;
-        blklives <= 2'd3; blkscore <= 3'd0;          // so the first frames don't say "0 lives"
-        game_over <= 1'b0; vic_cd <= 9'd0;
-    end else begin
-        if (tick) begin
-            if (respawn_cd != 0) begin
-                respawn_cd <= respawn_cd - 1;
-                blkhit   <= 0;                        
-                blkdash_cd  <= 0;
-            end
-            
-            if (round_cd != 0) begin
-                if (round_cd == 1) respawn_cd <= 7'd120;
-                round_cd <= round_cd - 1;
-                blkhit   <= 0;                        // don't let the frozen hit/dash leak into the next round
-                blkdash_cd  <= 0;
-            end
-            else if (lives == 0 || (twolives == 0 && armed)) begin
-                round_cd <= 7'd120;                   // 2 s pause, marbles frozen
-                armed    <= 0;
-                if (lives != 0) score <= score + 1;   // they ran out and I didn't; both at 0 = draw
-            end else if (!round_over) armed <= 1;
-            blklives <= lives;                        // moved out of the physics branch, which is frozen during the pause
-            blkscore <= score;
-        end
-        if (tick && vic_cd != 0) vic_cd <= vic_cd - 1;   // victory screen timer: 300 -> 0 in 5 s
-        if (new_round) begin
-            lives <= 2'd3;
-            if (win != 0) begin                       // match won: keep the score for the screen
-                game_over <= 1'b1;
-                vic_cd    <= 9'd300;
-            end
-        end
-        else if (tick && in_lava && !map_edit && !game_over) lives <= 0;
-
-    end
-    if (!rst || new_round || ng) begin
+    // new round / new match (respawn_t flipped): back to the start, nothing carried over
+    if (!rst || respawn) begin
+        lives    <= 2'd3;
+        blklives <= 2'd3;                             // so the first frames don't say "0 lives"
         pos_x <= player ? 24'sd314880 : 24'sd51200;   // 1230 / 200 px
         pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
         vel_y <= 24'sd0;
-        dash_prev <= 1;  
-        dash_cd <= 0;
-        inv_cd <= 0;
-    end else if (tick && !frozen && ~pause) begin
-    
+        dash_prev  <= 1;
+        dash_cd    <= 0;
+        inv_cd     <= 0;
+        blkhit     <= 0;
+        blkdash_cd <= 0;
+    end else if (tick && play) begin
+
         dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_x || act_y);    // BTNL, new press only
         dash_prev <= btn[2];
         if (dash)              dash_cd <= 8'd180;
@@ -455,8 +409,9 @@ always @(posedge clk) begin
         fvel_x <= fvx; fvel_y <= fvy;
         vel_x  <= nvx; vel_y  <= nvy;
         blkhit <= hit;
-        blkdash_cd <= dash_cd; 
-    end else if (move && !frozen && ~pause) begin
+        blkdash_cd <= dash_cd;
+        if (in_lava) lives <= 0;                     // after the hit above, so lava always wins
+    end else if (move && play) begin
         // each axis on its own: if its step would put the edge in a wall (or off the arena), bounce instead of moving
         if (wall_x || pos_x + vel_x < X_MIN || pos_x + vel_x > X_MAX) vel_x <= -(vel_x >>> 1);
         else                                                          pos_x <= pos_x + vel_x;
@@ -495,14 +450,15 @@ drawcon drawcon_inst(
     .my_dash_cd(dash_cd),
     .two_dash_cd(twodash_cd),
     .map(map),
-    .dim(pause && !map_edit),
+    .dim(state == S_MENU),
     .map_edit(map_edit),
-    .round_cd(round_cd),
+    .round_cd(state == S_ROUND ? timer[6:0] : 7'd0),
     .flashing(blkflash),
     .two_flashing(twoflash && !map_edit),
     .pcb_ok(pcb_ok),
-    .game_over(game_over),
-    .vic_cd(vic_cd)
+    .game_over((state == S_VICT) || (state == S_MENU && match_over)),   // victory screen stays behind the menu
+    .vic_cd(state == S_VICT ? timer : 9'd0),
+    .eth_ok(state != S_LOST)
 );
 vga vga_inst(
     .clk(pixclk),

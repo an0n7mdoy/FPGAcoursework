@@ -24,6 +24,7 @@ set_property target_language Verilog [current_project]
 add_files -norecurse [list \
     [file join $root top.v]          \
     [file join $root game_top.v]     \
+    [file join $root game_fsm.v]     \
     [file join $root drawcon.v]      \
     [file join $root arena_draw.v]   \
     [file join $root round_end_fx.v] \
@@ -42,11 +43,17 @@ add_files -norecurse [list \
     [file join $root map_scanner.v]  \
 	[file join $root eth_warning.v]  \
     [file join $root eth_crc32.vh]   \
+    [file join $root game_states.vh] \
 ]
 
-set_property file_type {Verilog Header} [get_files eth_crc32.vh]
+set_property file_type {Verilog Header} [get_files {eth_crc32.vh game_states.vh}]
 set_property include_dirs [list $root] [get_filesets sources_1]
 set_property top top [get_filesets sources_1]
+
+# ---------------- testbenches ----------------
+add_files -fileset sim_1 -norecurse [file join $root tb_game_fsm.v]
+set_property include_dirs [list $root] [get_filesets sim_1]
+set_property top tb_game_fsm [get_filesets sim_1]
 
 add_files -fileset constrs_1 -norecurse [file join $root constr.xdc]
 add_files -norecurse [file join $root warp.mem]

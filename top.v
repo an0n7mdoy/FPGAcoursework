@@ -48,10 +48,8 @@ module top (
     wire blkhit;
     reg [7:0] twodash_cd;
     wire [7:0] blkdash_cd;
-    reg [1:0] twolives = 2'd3;    
+    reg [1:0] twolives = 2'd3;
     wire [1:0] blklives;
-    reg [2:0] twoscore;
-    wire [2:0] blkscore;
     wire blkflash;
     reg  twoflash = 1'b0;
     // Hold the PHY in reset until the clocks are stable, then 1 ms more.
@@ -92,26 +90,32 @@ module top (
     always @(posedge clk)
         timer <= (timer == 49_999) ? 0 : timer + 1;
 
+    `include "game_states.vh"
+
     // Buttons, sampled every 16 ms (slower than any bounce). press = down now, up at the last sample.
     //   bt2[0] = BTNC, bt2[1] = BTNU, bt2[2] = BTNL, bt2[3] = BTNR, bt2[4] = BTND
     //   BTNU = pause / CONTINUE      BTNC = START NEW GAME (menu)
     //   BTND = map config (menu)     BTNL = dash, BTNR = recalibrate (in game_top) / reset map (map config)
-    reg       pause_s  = 1'b0;   // my pause toggle bit
-    reg       ng_s     = 1'b0;   // my "start new game" toggle bit: flips on every press
-    reg       twong    = 1'b0;   // the other board's "start new game" bit
-    wire      paused   = ~(pause_s ^ twopause);
-    
-    reg       me_s     = 1'b0;   // my "map config" toggle bit: flips on every BTND press in the menu
-    reg       twome    = 1'b0;   // the other board's "map config" bit
-    wire      map_edit = paused && (me_s ^ twome);   // shared: map config is on for both boards or neither
-    reg       mr_s     = 1'b0;   // my "reset map" toggle bit: flips on every BTNR press in map config
-    reg       twomr    = 1'b0;   // the other board's "reset map" bit
+    // Each toggle bit flips once per press and is sent to the other board; game_fsm turns a flip
+    // of either board's bit into one request and ignores it in states where it means nothing.
+    reg       pause_s  = 1'b0;   // my BTNU toggle bit
+    reg       ng_s     = 1'b0;   // my BTNC toggle bit
+    reg       me_s     = 1'b0;   // my BTND toggle bit
+    reg       mr_s     = 1'b0;   // my "reset map" toggle bit: BTNR in map config only (otherwise it recalibrates)
+    reg       twong    = 1'b0;   // the other board's toggle bits
+    reg       twome    = 1'b0;
+    reg       twomr    = 1'b0;
 
     reg twopcbconn = 1'b0;
 
-    wire game_over, vic_done;   // from game_top
-    reg  vd_q = 1'b0;           // vic_done at the last 16 ms sample
-    
+    // game flow, from game_fsm
+    wire [2:0] state;
+    wire [8:0] state_cd;          // COUNT / ROUND / VICT countdown
+    wire [2:0] p0_score, p1_score;
+    wire       match_over, respawn_t, tick;
+    wire [2:0] blkscore = player ? p1_score : p0_score;
+    wire [2:0] twoscore = player ? p0_score : p1_score;
+
     reg [3:0] ms   = 0;
     reg [4:0] pb_q = 0;
     wire [4:0] press = bt2 & ~pb_q;
@@ -120,19 +124,10 @@ module top (
         ms <= ms + 1;
         if (ms == 0) begin                         // every 16 ms
             pb_q <= bt2;
-            vd_q <= vic_done;
-            if (map_edit) begin
-                // leave map configuring: BTND again, or the other player pressed CONTINUE
-                if (press[4]) me_s <= ~me_s;
-                if (press[3]) mr_s <= ~mr_s;   // BTNR: reset map, works with or without a PCB
-            end else begin
-                if (press[1] || (paused && press[0]))
-                    pause_s <= ~pause_s;                     // BTNU pause / CONTINUE; new game also starts play
-                if (paused && press[0]) ng_s     <= ~ng_s;   // START NEW GAME
-                if (paused && press[1] && game_over) ng_s <= ~ng_s;   // CONTINUE after a win = new game too
-                if (paused && press[4]) me_s <= ~me_s;    // EDIT MAP
-                if (vic_done && !vd_q && !paused && !player) pause_s <= ~pause_s;
-            end
+            if (press[1]) pause_s <= ~pause_s;
+            if (press[0]) ng_s    <= ~ng_s;
+            if (press[4]) me_s    <= ~me_s;
+            if (press[3] && state == S_EDIT) mr_s <= ~mr_s;
         end
     end
 
@@ -148,9 +143,13 @@ module top (
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
+        // Game flow (player 0's copy is the one used): [121] respawn_t, [120] match_over,
+        //   [119:114] scores {p1, p0}, [113:105] state countdown, [104:102] state
         // [101:100] speed, [99] map reset, [98] flash, [97] pcb, [96] map config, [95] new game, [94:85] map key, [84] pause,
-        // [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({266'd0, speed, mr_s, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),
+        // [83:81] spare, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
+        .payload ({246'd0, respawn_t, match_over, p1_score, p0_score, state_cd, state,
+                   speed, mr_s, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s,
+                   3'd0, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -210,7 +209,6 @@ module top (
                 twome      <= rx_payload[96];
                 twong      <= rx_payload[95];
                 twopause   <= rx_payload[84];
-                if (!game_over) twoscore <= rx_payload[83:81];   // keep the final score on the victory screen
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
                 twohit     <= rx_payload[70];
@@ -223,8 +221,40 @@ module top (
                 bad_count <= bad_count + 1;
         end
     end
-    
-    
+
+    // Link watchdog: frames arrive every 1 ms, so 50 ms without a good one = link lost.
+    // Starts out lost, so a board on its own waits in S_LOST until it hears the other one.
+    localparam [21:0] LINK_TIMEOUT = 22'd2_500_000;   // 50 ms at 50 MHz
+    reg  [21:0] quiet = LINK_TIMEOUT;
+    always @(posedge clk)
+        if (ok)                         quiet <= 22'd0;
+        else if (quiet != LINK_TIMEOUT) quiet <= quiet + 22'd1;
+    wire link_lost = (quiet == LINK_TIMEOUT);
+
+    game_fsm fsm (
+        .clk          (clk),
+        .rst          (rst && ETH_RSTN),
+        .player       (player),
+        .tick         (tick),
+        .link_lost    (link_lost),
+        .req_my       ({me_s,  ng_s,  pause_s}),
+        .req_two      ({twome, twong, twopause}),
+        .my_lives     (blklives),
+        .two_lives    (twolives),
+        .rx_state     (rx_payload[104:102]),
+        .rx_timer     (rx_payload[113:105]),
+        .rx_scores    (rx_payload[119:114]),
+        .rx_match_over(rx_payload[120]),
+        .rx_respawn_t (rx_payload[121]),
+        .state        (state),
+        .timer        (state_cd),
+        .p0_score     (p0_score),
+        .p1_score     (p1_score),
+        .match_over   (match_over),
+        .respawn_t    (respawn_t)
+    );
+
+
     game_top #(.TICK_DIV(833333)) game (      // 50 MHz / 60 Hz
         .pixclk(pixclk),
         .clk(clk),
@@ -258,16 +288,16 @@ module top (
         .mrow(mrow),
         .mcol(mcol),
         .mchange(mchange),
-        .pause(paused),
-        .newgame(ng_s ^ twong ^ map_edit),
-        .map_edit(map_edit),
         .mapreset({twomr, mr_s}),
         .pcb_ok(pcb_ok),
+        .state(state),
+        .timer(state_cd),
+        .match_over(match_over),
+        .respawn_t(respawn_t),
+        .tick(tick),
         .speed(speed),
         .blkflash(blkflash),
-        .twoflash(twoflash),
-        .game_over(game_over),
-        .vic_done(vic_done)
+        .twoflash(twoflash)
     );
     
     seg7_hex display (
