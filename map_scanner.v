@@ -22,22 +22,40 @@ module map_scanner (
     input  wire         clk,          // 50 MHz
     output wire         sck, ser, rclk, load,
     input  wire         miso,
-    output reg          any,          // 1 while at least one key is held
+    output wire         any,          // 1 once one key has been held steadily for 15 ms
     output reg  [3:0]   row,          // lowest-numbered held key
     output reg  [4:0]   col,
-    output wire [179:0] keys,          // keys[row*18 + col] = 1 while held
-    output        present  // 1 = keypad answered on the last scan
+    output wire [179:0] keys,         // keys[row*18 + col] = 1 while held
+    output              present       // 1 = keypad answered on the last scan
 );
     map_scan scan (.clk(clk), .sck(sck), .ser(ser), .rclk(rclk),
                    .load(load), .miso(miso), .keys(keys), .present(present));
 
     // lowest-numbered pressed key wins
+    reg     any_raw;
     integer i;
     always @* begin
-        any = 1'b0; row = 4'd0; col = 5'd0;
+        any_raw = 1'b0; row = 4'd0; col = 5'd0;
         for (i = 179; i >= 0; i = i - 1)
-            if (keys[i]) begin any = 1'b1; row = i / 18; col = i % 18; end
+            if (keys[i]) begin any_raw = 1'b1; row = i / 18; col = i % 18; end
     end
+
+    // Only report a key once the same key, with the PCB present, has been seen on 15 one-ms
+    // samples in a row: a real press lasts 100+ ms, the junk read while unplugging a few ms.
+    reg [15:0] ms_cnt   = 16'd0;
+    reg [3:0]  hold     = 4'd0;
+    reg [8:0]  last_key = 9'd0;
+    always @(posedge clk) begin
+        ms_cnt <= (ms_cnt == 16'd49_999) ? 16'd0 : ms_cnt + 16'd1;   // 1 ms at 50 MHz
+        if (ms_cnt == 16'd0) begin
+            if (present && any_raw && {row, col} == last_key) begin
+                if (hold != 4'd15) hold <= hold + 4'd1;
+            end else
+                hold <= 4'd0;
+            last_key <= {row, col};
+        end
+    end
+    assign any = (hold == 4'd15);
 
 endmodule
 
