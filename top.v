@@ -7,6 +7,7 @@ module top (
     input [4:0] btn,
     input rst,
     input sw,
+    input [1:0] spd_sw, 
     output [3:0] pix_r,
     output [3:0] pix_g,
     output [3:0] pix_b,
@@ -67,14 +68,17 @@ module top (
         else
             ETH_RSTN  <= 1;
 
-    // Synchronise the switches to clk
+        // Synchronise the switches to clk
     reg [4:0] bt1 = 0, bt2 = 0;
     reg pl1, player;
+    reg [1:0] ss1 = 0, ss2 = 0;
     always @(posedge clk) begin
         bt1 <= btn;
         bt2 <= bt1;
         pl1 <= sw;
         player <= pl1;
+        ss1 <= spd_sw;
+        ss2 <= ss1;
     end
     
 
@@ -86,7 +90,7 @@ module top (
     // Buttons, sampled every 16 ms (slower than any bounce). press = down now, up at the last sample.
     //   bt2[0] = BTNC, bt2[1] = BTNU, bt2[2] = BTNL, bt2[3] = BTNR, bt2[4] = BTND
     //   BTNU = pause / CONTINUE      BTNC = START NEW GAME (menu)
-    //   BTND = map config (menu)     BTNL = dash, BTNR = recalibrate (in game_top) / reset map (map config)
+    //   BTND = map config (menu)     BTNL = dash, BTNR = recalibrate (in game_top)
     reg       pause_s  = 1'b0;   // my pause toggle bit
     reg       ng_s     = 1'b0;   // my "start new game" toggle bit: flips on every press
     reg       twong    = 1'b0;   // the other board's "start new game" bit
@@ -95,8 +99,6 @@ module top (
     reg       me_s     = 1'b0;   // my "map config" toggle bit: flips on every BTND press in the menu
     reg       twome    = 1'b0;   // the other board's "map config" bit
     wire      map_edit = paused && (me_s ^ twome);   // shared: map config is on for both boards or neither
-    reg       mr_s     = 1'b0;   // my "reset map" toggle bit: flips on every BTNR press in map config
-    reg       twomr    = 1'b0;   // the other board's "reset map" bit
 
     reg twopcbconn = 1'b0;
 
@@ -115,7 +117,6 @@ module top (
             if (map_edit) begin
                 // leave map configuring: BTND again, or the other player pressed CONTINUE
                 if (press[4]) me_s <= ~me_s;
-                if (press[3]) mr_s <= ~mr_s;   // BTNR: reset map, works with or without a PCB
             end else begin
                 if (press[1] || (paused && press[0]))
                     pause_s <= ~pause_s;                     // BTNU pause / CONTINUE; new game also starts play
@@ -140,7 +141,8 @@ module top (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
         // 273 0s, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({268'd0, mr_s, blkflash, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),           
+                // [100] speed toggle, [99:98] speed, [97] pcb, [96] map config, [95] new game, [94:85] map key, [84] pause, [83:81] score, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
+        .payload ({267'd0, spd_t, speed, pcbconn, me_s, ng_s, (pcbconn ? {mchange, mrow, mcol} : 10'b0), pause_s, blkscore, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -193,13 +195,12 @@ module top (
             bad_count  <= 0;
         end else begin
             if (ok) begin
-                twomr      <= rx_payload[99];
                 twoflash   <= rx_payload[98];
                 twopcbconn <= rx_payload[97];
                 twome      <= rx_payload[96];
                 twong      <= rx_payload[95];
                 twopause   <= rx_payload[84];
-                if (!game_over) twoscore <= rx_payload[83:81];   // keep the final score on the victory screen
+                twoscore   <= rx_payload[83:81];
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
                 twohit     <= rx_payload[70];
@@ -250,8 +251,8 @@ module top (
         .pause(paused),
         .newgame(ng_s ^ twong ^ map_edit),
         .map_edit(map_edit),
-        .mapreset({twomr, mr_s}),
         .pcb_ok(pcb_ok),
+        .speed(speed),
         .blkflash(blkflash),
         .twoflash(twoflash),
         .game_over(game_over),
