@@ -195,7 +195,7 @@ module top (
                 twome      <= rx_payload[96];
                 twong      <= rx_payload[95];
                 twopause   <= rx_payload[84];
-                twoscore   <= rx_payload[83:81];
+                if (!game_over) twoscore <= rx_payload[83:81];   // keep the final score on the victory screen
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
                 twohit     <= rx_payload[70];
