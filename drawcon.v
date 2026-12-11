@@ -256,6 +256,45 @@ round_end_fx round_fx_inst (
     .part_rgb_o (part_rgb)
 );
 
+// ---------------- ball shadows: baked soft ROM ----------------
+localparam signed [11:0] SH_DX = 12'sd8, SH_DY = 12'sd12;
+
+// position inside the 64x40 shadow box, for the next pixel (like my_sx / my_sy)
+wire signed [11:0] my_hx  = $signed({1'b0,nx})     - $signed({1'b0,blkpos_x}) - SH_DX + 12'sd32;
+wire signed [11:0] my_hy  = $signed({1'b0,curr_y}) - $signed({1'b0,blkpos_y}) - SH_DY + 12'sd20;
+wire signed [11:0] two_hx = $signed({1'b0,nx})     - $signed({1'b0,twopos_x}) - SH_DX + 12'sd32;
+wire signed [11:0] two_hy = $signed({1'b0,curr_y}) - $signed({1'b0,twopos_y}) - SH_DY + 12'sd20;
+wire my_hin  = (my_hx  >= 0) && (my_hx  < 64) && (my_hy  >= 0) && (my_hy  < 40);
+wire two_hin = (two_hx >= 0) && (two_hx < 64) && (two_hy >= 0) && (two_hy < 40);
+
+// row*64 + col is just {row, col}: no multiplier. Entry 0 is a clear corner, so 0 = no shadow.
+wire [11:0] my_haddr  = my_hin  ? {my_hy[5:0],  my_hx[5:0]}  : 12'd0;
+wire [11:0] two_haddr = two_hin ? {two_hy[5:0], two_hx[5:0]} : 12'd0;
+
+reg [1:0] shadow_rom [0:2559];
+initial $readmemh("shadow.mem", shadow_rom);
+
+reg [1:0] my_a = 2'd0, two_a = 2'd0;
+always @(posedge pixclk) begin                  // 1-clock read, same as warp / marble
+    my_a  <= shadow_rom[my_haddr];
+    two_a <= shadow_rom[two_haddr];
+end
+
+wire [1:0] my_am  = (lose_me  && broken) ? 2'd0 : my_a;
+wire [1:0] two_am = (lose_two && broken) ? 2'd0 : two_a;
+wire [1:0] sh_a   = (my_am > two_am) ? my_am : two_am;   // overlap: darker wins
+
+function [11:0] shade4; input [11:0] c; input [1:0] a;
+    case (a)
+        2'd3: shade4 = (c >> 2) & 12'h333;                          // inner core 25 %   (was 50 %)
+        2'd2: shade4 = ((c >> 1) & 12'h777) + ((c >> 3) & 12'h111); // middle 62.5 %    (was 75 %)
+        2'd1: shade4 = c - ((c >> 2) & 12'h333);                    // outer edge 75 %   (was 87.5 %)
+        default: shade4 = c;
+    endcase
+endfunction
+
+wire [11:0] bg_shaded = shade4(bg_rgb, sh_a);
+
 // ---------------- dash afterimage trail (dash_trail.v) ----------------
 wire [11:0] trail_rgb;
 dash_trail trail_inst (
@@ -272,7 +311,7 @@ dash_trail trail_inst (
     .twopos_y   (twopos_y),
     .my_cd_p    (my_cd_p),
     .two_cd_p   (two_cd_p),
-    .bg_rgb     (bg_rgb),
+    .bg_rgb     (bg_shaded),
     .rgb        (trail_rgb)
 );
 
