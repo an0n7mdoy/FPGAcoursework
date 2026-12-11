@@ -27,7 +27,8 @@ module top (
     output ACL_SCLK,
     output ACL_CSN,
     output wire       JD_SCK, JD_SER, JD_RCLK, JD_LOAD,
-    input  wire       JD_MISO
+    input  wire       JD_MISO,
+    output reg LED16_B, LED16_G, LED16_R, LED17_B, LED17_G, LED17_R
 );
     // Clocking Wizard IP: clk_out1 = 50 MHz, clk_out2 = 50 MHz at 45 deg (to the PHY)
     wire clk, locked, pixclk;
@@ -76,6 +77,15 @@ module top (
         player <= pl1;
     end
 
+    always @(posedge clk) begin
+        LED16_B <= player ? 1 : 0;
+        LED16_G <= 0;
+        LED16_R <= player ? 0 : 1;
+        LED17_B <= player ? 0 : 1;
+        LED17_G <= 0;
+        LED17_R <= player ? 1 : 0;
+    end
+    
     // Send a frame every 1 ms (50,000 clocks)
     reg [15:0] timer = 0;
     always @(posedge clk)
