@@ -15,8 +15,9 @@
 //   Layout (screen pixels, centred on x = 720):
 //     panel    : x 400 - 1039, y 250 - 679, 6 px dark border
 //     title    : "MENU", 32 px tall, y 275, left-aligned with the buttons (x 360)
-//     speed    : "SPEED" + 3 bars on the same line, right-aligned with the buttons
-//                (text x 864 - 1023, bars x 1036 - 1079), bars lit = speed (1..3)
+//     speed    : yellow right-arrow icon, "SPEED" + 3 bars on the same line,
+//                right-aligned with the buttons (icon x 804 - 851, y 265 - 312,
+//                text x 864 - 1023, bars x 1036 - 1079), bars lit = speed (1..3)
 //     buttons  : x 440 - 999 (560 x 80), tops at y 345, 455, 565
 //     icons    : 48 x 48 (12 x 12 font pixels), x 456 - 503, y = button top + 16
 //     labels   : centred on x = 752 (the middle of the space right of the icon)
@@ -107,6 +108,12 @@ module pause_menu (
     bar_text #(.X0(864), .Y0(275), .SH(2), .LEN(5)) m_spd   (.str("SPEED"), .x(x), .y(y), .on(spd_on));
     bar_text #(.X0(866), .Y0(277), .SH(2), .LEN(5)) m_spd_s (.str("SPEED"), .x(x), .y(y), .on(spd_sh));
 
+    // Right-arrow icon left of "SPEED" (like the button icons, but yellow),
+    // centred on the text line: 48 px tall, y 265 - 312
+    wire gs_on, gs_sh;
+    menu_icon #(.X0(804), .Y0(265), .KIND(3)) m_gs   (.x(x), .y(y), .on(gs_on));
+    menu_icon #(.X0(806), .Y0(267), .KIND(3)) m_gs_s (.x(x), .y(y), .on(gs_sh));
+
     // Bars: 12 px wide, 4 px apart, 12 / 20 / 28 px tall, standing on the
     // letters' bottom line (y 302) so the tallest is as tall as the text.
     // Bar k is lit when speed > k. Each bar has the same 2 px shadow.
@@ -131,10 +138,10 @@ module pause_menu (
     always @(posedge clk) begin
         on <= panel;
 
-        if      (title_on | spd_on)        rgb <= TITLE;
+        if      (title_on | spd_on | gs_on) rgb <= TITLE;      // gold title, SPEED, arrow
         else if (sb_lit)                   rgb <= SPD_ON;      // speed bars
         else if (sb_bar)                   rgb <= SPD_OFF;
-        else if (title_sh | spd_sh | sb_sh) rgb <= TITLE_SH;
+        else if (title_sh | spd_sh | sb_sh | gs_sh) rgb <= TITLE_SH;
         else if (b_out)                    rgb <= BTN_OUT;
         else if (t0_on | t1_on | t2_on | g0_on | g1_on | g2_on) rgb <= BTN_TEXT;   // labels + icons
         else if (t0_sh | t1_sh | t2_sh | g0_sh | g1_sh | g2_sh) rgb <= TEXT_SH;    // their shadows
@@ -151,7 +158,8 @@ endmodule
 //////////////////////////////////////////////////////////////////////////////////
 // menu_icon: one 48 x 48 icon drawn like the font: a 12 x 12 drawing, each
 //   pixel 4 x 4 (the same size as the 32 px text's pixels).
-//   KIND 0 = ring + up arrow, 1 = ring + dot, 2 = ring + down arrow.
+//   KIND 0 = ring + up arrow, 1 = ring + dot, 2 = ring + down arrow,
+//        3 = ring + right arrow.
 //////////////////////////////////////////////////////////////////////////////////
 module menu_icon #(
     parameter X0   = 0,
@@ -226,9 +234,29 @@ module menu_icon #(
         endcase
     endfunction
 
-    // KIND is a constant, so only one of the three tables is built
-    wire [11:0] line = (KIND == 0) ? up_row(row)  :
-                       (KIND == 1) ? dot_row(row) : down_row(row);
+    function [11:0] right_row;
+        input [3:0] r;
+        case (r)
+            4'd0 : right_row = 12'b000011110000;
+            4'd1 : right_row = 12'b001100001100;
+            4'd2 : right_row = 12'b010000000010;
+            4'd3 : right_row = 12'b010000100010;
+            4'd4 : right_row = 12'b100000110001;
+            4'd5 : right_row = 12'b100111111001;
+            4'd6 : right_row = 12'b100111111001;
+            4'd7 : right_row = 12'b100000110001;
+            4'd8 : right_row = 12'b010000100010;
+            4'd9 : right_row = 12'b010000000010;
+            4'd10: right_row = 12'b001100001100;
+            4'd11: right_row = 12'b000011110000;
+            default: right_row = 12'd0;
+        endcase
+    endfunction
+
+    // KIND is a constant, so only one of the tables is built
+    wire [11:0] line = (KIND == 0) ? up_row(row)   :
+                       (KIND == 1) ? dot_row(row)  :
+                       (KIND == 2) ? down_row(row) : right_row(row);
 
     assign on = inside && line[4'd11 - col];   // bit 11 = left pixel
 endmodule
