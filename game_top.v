@@ -51,10 +51,6 @@ module game_top #(
     input mchange,
     input [1:0] mapreset,       // {other board, mine} reset-map toggle bits: a flip of either = reset
     input pcb_ok,
-    output [359:0] map_out,     // my map, streamed to the other board when I have the PCB
-    input          map_wr,      // one third of the PCB board's map arrived: copy it
-    input  [1:0]   map_idx,     // which third: 0 = map[119:0], 1 = [239:120], 2 = [359:240]
-    input  [119:0] map_chunk,
     // game flow, from game_fsm (states in game_states.vh)
     input  [2:0] state,
     input  [8:0] timer,             // COUNT / ROUND / VICT countdown, in ticks
@@ -81,19 +77,18 @@ wire [10:0] curr_y;
 
 // default map: loaded at power-up and by BTNR in map config (localparam: a reg initialiser must be constant)
 localparam [359:0] map_def = {
-        36'h802AAA802,   //[359:324] 9  L....LLLLLLLL....L
-        36'h801050416,   //[323:288] 8  L##..#..##..#....L
-        36'h900100006,   //[287:252] 7  L#........#.....#L
-        36'h900740016,   //[251:216] 6  L##......#W#....#L
-        36'h800000002,   //[215:180] 5  L................L
-        36'h803C00002,   //[179:144] 4  L..........WW....L
-        36'h801400012,   //[143:108] 3  L.#........##....L
-        36'h900000006,   //[107:72 ] 2  L#..............#L
-        36'h801050412,   //[71 :36 ] 1  L.#..#..##..#....L
-        36'h802AAA802    //[35 :0  ] 0  L....LLLLLLLL....L
+        36'hA401A401A,   //[359:324] 9  LL#....#LL#....#LL
+        36'h8003FC002,   //[323:288] 8  L......WWWW......L
+        36'h404000101,   //[287:252] 7  #...#........#...#
+        36'h8143FC142,   //[251:216] 6  L..##..WWWW..##..L
+        36'h4001A4001,   //[215:180] 5  #......#LL#......#
+        36'h4001A4001,   //[179:144] 4  #......#LL#......#
+        36'h8143FC142,   //[143:108] 3  L..##..WWWW..##..L
+        36'h404000101,   //[107:72 ] 2  #...#........#...#
+        36'h8003FC002,   //[71 :36 ] 1  L......WWWW......L
+        36'hA401A401A    //[35 :0  ] 0  LL#....#LL#....#LL
     };
 reg [359:0] map = map_def;
-assign map_out = map;
 
 
 //------------------------------------------------------------------
@@ -139,8 +134,6 @@ wire mr = |(mapreset ^ mr_q);
 always @(posedge clk) begin
     if (mr)   // BTNR in map config on either board: back to the default map
         map <= map_def;
-    else if (map_wr && map_idx != 2'd3)   // the board with the PCB owns the map: its copy wins
-        map[map_idx * 120 +: 120] <= map_chunk;
     else if (tick && map_edit ) begin
         changing_q <= mchange;
         if (mchange && !changing_q && mrow < 4'd10 && mcol < 5'd18)   // one step per press, ignore out-of-range
