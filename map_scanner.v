@@ -77,9 +77,19 @@ module map_scan #(
     wire       tick = (div == TICK_DIV - 1);
     always @(posedge clk) div <= tick ? 7'd0 : div + 7'd1;
 
-    reg  [6:0]  step = 7'd0;
-    reg  [4:0]  col  = 5'd0;
-    reg  [15:0] rows = 16'hFFFF;      // rows[15:8] = U4 D7..D0, rows[7:0] = U5 D7..D0
+    // One column per pass, 93 steps (1 us each):
+    //   SHIFT    48  clock this column's pattern into the 595s (SCK low: set SER, SCK high: shift)
+    //   LATCH     2  RCLK high, then low: the 595 outputs change, one column driven low
+    //   SETTLE    9  wait, so the rows are steady before the snapshot (10 us after RCLK falls)
+    //   SNAPSHOT  2  /PL low, then high: the 165s capture the rows
+    //   READ     31  16 bits out of the 165s, U4 D7 first (it is on MISO right after the snapshot)
+    //   STORE     1  update keys for this column, next column
+    localparam [2:0] S_SHIFT = 3'd0, S_LATCH = 3'd1, S_SETTLE = 3'd2,
+                     S_SNAPSHOT = 3'd3, S_READ = 3'd4, S_STORE = 3'd5;
+    reg  [2:0]  state = S_SHIFT;
+    reg  [5:0]  n     = 6'd0;        // steps spent in the current state
+    reg  [4:0]  col   = 5'd0;
+    reg  [15:0] rows  = 16'hFFFF;    // rows[15:8] = U4 D7..D0, rows[7:0] = U5 D7..D0
 
     // 595 output that drives this column (slot 0 = U1.QA ... slot 23 = U3.QH)
     reg  [4:0]  slot;
@@ -92,20 +102,27 @@ module map_scan #(
     wire [23:0] pattern = ~(24'd1 << slot);           // 0 on this column's slot only
 
     always @(posedge clk) if (tick) begin
-        step <= step + 7'd1;
-        if (step < 7'd48) begin                       // 0-47: shift 24 bits, slot 23 first
-            if (!step[0]) begin sck <= 1'b0; ser <= pattern[23 - step[5:1]]; end
-            else          sck <= 1'b1;
+        n <= n + 6'd1;
+        case (state)
+        S_SHIFT: begin                               // 24 bits, slot 23 first
+            if (!n[0]) begin sck <= 1'b0; ser <= pattern[23 - n[5:1]]; end
+            else       sck <= 1'b1;
+            if (n == 6'd47) begin state <= S_LATCH; n <= 6'd0; end
         end
-        else if (step == 7'd48) begin sck <= 1'b0; rclk <= 1'b1; end  // 595 outputs change
-        else if (step == 7'd49) rclk <= 1'b0;
-        else if (step == 7'd59) load <= 1'b0;         // 10 us settle, then snapshot rows
-        else if (step == 7'd60) load <= 1'b1;
-        else if (step >= 7'd61 && step <= 7'd91) begin    // read 16 bits, U4 D7 first
-            if (step[0]) begin sck <= 1'b0; rows <= {rows[14:0], miso}; end
-            else           sck <= 1'b1;
+        S_LATCH:
+            if (n == 6'd0) begin sck <= 1'b0; rclk <= 1'b1; end      // 595 outputs change
+            else begin rclk <= 1'b0; state <= S_SETTLE; n <= 6'd0; end
+        S_SETTLE:
+            if (n == 6'd8) begin state <= S_SNAPSHOT; n <= 6'd0; end
+        S_SNAPSHOT:
+            if (n == 6'd0) load <= 1'b0;                              // snapshot the rows
+            else begin load <= 1'b1; state <= S_READ; n <= 6'd0; end
+        S_READ: begin                                // 16 bits: sample on SCK low, shift on SCK high
+            if (!n[0]) begin sck <= 1'b0; rows <= {rows[14:0], miso}; end
+            else       sck <= 1'b1;
+            if (n == 6'd30) begin state <= S_STORE; n <= 6'd0; end
         end
-        else if (step == 7'd92) begin     
+        S_STORE: begin
              if (rows[5:0] == 6'h3F) begin             // U5 D5..D0 are high on the PCB: only a real board returns them
                 keys[col]       <= ~rows[12];         // ROW0 = U4 D4
                 keys[col + 18]  <= ~rows[13];         // ROW1 = U4 D5
@@ -121,8 +138,11 @@ module map_scan #(
                 keys <= 180'd0;                
                 
             present <= (rows[5:0] == 6'h3F);
-            col  <= (col == 5'd17) ? 5'd0 : col + 5'd1;
-            step <= 7'd0;
+            col <= (col == 5'd17) ? 5'd0 : col + 5'd1;
+            state  <= S_SHIFT;
+            n   <= 6'd0;
         end
+        default: begin state <= S_SHIFT; n <= 6'd0; end
+        endcase
     end
 endmodule
