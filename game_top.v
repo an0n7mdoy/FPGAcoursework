@@ -51,6 +51,10 @@ module game_top #(
     input mchange,
     input [1:0] mapreset,       // {other board, mine} reset-map toggle bits: a flip of either = reset
     input pcb_ok,
+    output [359:0] map_out,     // my map, streamed to the other board when I have the PCB
+    input          map_wr,      // one third of the PCB board's map arrived: copy it
+    input  [1:0]   map_idx,     // which third: 0 = map[119:0], 1 = [239:120], 2 = [359:240]
+    input  [119:0] map_chunk,
     // game flow, from game_fsm (states in game_states.vh)
     input  [2:0] state,
     input  [8:0] timer,             // COUNT / ROUND / VICT countdown, in ticks
@@ -89,6 +93,7 @@ localparam [359:0] map_def = {
         36'h802AAA802    //[35 :0  ] 0  L....LLLLLLLL....L
     };
 reg [359:0] map = map_def;
+assign map_out = map;
 
 
 //------------------------------------------------------------------
@@ -134,6 +139,8 @@ wire mr = |(mapreset ^ mr_q);
 always @(posedge clk) begin
     if (mr)   // BTNR in map config on either board: back to the default map
         map <= map_def;
+    else if (map_wr && map_idx != 2'd3)   // the board with the PCB owns the map: its copy wins
+        map[map_idx * 120 +: 120] <= map_chunk;
     else if (tick && map_edit ) begin
         changing_q <= mchange;
         if (mchange && !changing_q && mrow < 4'd10 && mcol < 5'd18)   // one step per press, ignore out-of-range

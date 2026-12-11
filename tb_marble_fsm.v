@@ -42,6 +42,7 @@ module tb_marble_fsm;
         .pix_r(), .pix_g(), .pix_b(), .hsync(), .vsync(),
         .ACL_MISO(1'b0), .ACL_MOSI(), .ACL_SCLK(), .ACL_CSN(),
         .mrow(4'd0), .mcol(5'd0), .mchange(1'b0), .mapreset(2'b00), .pcb_ok(1'b0),
+        .map_out(), .map_wr(1'b0), .map_idx(2'd0), .map_chunk(120'd0),
         .state(state), .timer(9'd0), .match_over(1'b0), .respawn_t(respawn_t), .tick(tick),
         .speed(2'd1), .blkflash(), .twoflash(1'b0));
 
