@@ -137,6 +137,9 @@ module tb_marble_fsm;
         check(n == 140 && g.mstate == READY && g.dash_cd == 0, "COOLDOWN lasts 140 ticks -> READY");
 
         // ---- death in lava: roll left into column 0 ----
+        // the default map has walls at column 0 of rows 4 and 5 (y = 500 is their border): make them lava
+        g.map[145:144] = 2'b10;
+        g.map[181:180] = 2'b10;
         ay = LEFT;
         n = 0;
         while (g.mstate != DEAD && n < 2000) begin ticks(1); n = n + 1; end
@@ -145,6 +148,7 @@ module tb_marble_fsm;
         btn[2] = 1'b1; ticks(5); btn[2] = 1'b0;
         check(g.mstate == DEAD && px == x_was && py == y_was, "DEAD: marble stops, BTNL ignored");
         ay = 8'sd0;
+        g.map = g.map_def;
         respawn;
         check(g.mstate == READY && g.lives == 3 && px == 11'd200, "respawn after DEAD: READY at the start");
 

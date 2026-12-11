@@ -86,20 +86,20 @@ module tb_game_fsm;
 
         rt_was = rt;
         press_two(PAUSE);
-        check(state == S_COUNT && timer == 9'd120, "BTNU on player 1: MENU -> COUNT, timer 120");
+        check(state == S_COUNT && timer == 9'd60, "BTNU on player 1: MENU -> COUNT, timer 60");
         check(rt == rt_was, "resuming does not respawn");
 
         ticks(10);
-        check(timer == 9'd110, "COUNT counts down on ticks");
+        check(timer == 9'd50, "COUNT counts down on ticks");
         press_my(PAUSE);
         check(state == S_MENU, "BTNU: COUNT -> MENU");
         ticks(20);
-        check(timer == 9'd110, "timer frozen behind the menu");
+        check(timer == 9'd50, "timer frozen behind the menu");
         press_my(PAUSE);
-        check(state == S_COUNT && timer == 9'd120, "CONTINUE restarts the 2 s countdown");
+        check(state == S_COUNT && timer == 9'd60, "CONTINUE restarts the 1 s countdown");
 
-        ticks(120); step(2);
-        check(state == S_PLAY,  "COUNT -> PLAY after 120 ticks");
+        ticks(60); step(2);
+        check(state == S_PLAY,  "COUNT -> PLAY after 60 ticks");
         check(state1 == S_PLAY, "player 1 follows into PLAY");
 
         req_my[PAUSE] = ~req_my[PAUSE]; req_two[PAUSE] = ~req_two[PAUSE]; step(2);
