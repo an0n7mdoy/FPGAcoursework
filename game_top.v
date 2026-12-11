@@ -227,10 +227,10 @@ end
 //------------------------------------------------------------------
 // Physics constants (1.0 px = 256)
 //------------------------------------------------------------------
-localparam signed [23:0] X_MIN  = 24'sd8704;    // 10+24 px
-localparam signed [23:0] X_MAX  = 24'sd359936;  // 1430-24 px
+localparam signed [23:0] X_MIN  = 24'sd6144;    // 24 px
+localparam signed [23:0] X_MAX  = 24'sd362496;  // 1440-24 px
 localparam signed [23:0] Y_MIN  = 24'sd31744;   // 100+24 px
-localparam signed [23:0] Y_MAX  = 24'sd221696;  // 890-24 px
+localparam signed [23:0] Y_MAX  = 24'sd224256;  // 900-24 px
 
 // dash speed for each speed level, 256 = 1 px/frame. Scaled like the acceleration
 // (MUL 2 : 3 : 4), so a dash feels the same size next to normal movement at every
