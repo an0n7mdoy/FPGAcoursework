@@ -62,20 +62,13 @@ module game_fsm (
     wire       edit_rq  = req[2];
     wire       out      = (my_lives == 2'd0) || (two_lives == 2'd0);
 
-    task start_count;
-        begin
-            state <= S_COUNT;
-            timer <= T_COUNT;
-        end
-    endtask
-
-    task new_match;
+    // Only data, no state change: every transition is written out in the case below.
+    task reset_match;
         begin
             p0_score   <= 3'd0;
             p1_score   <= 3'd0;
             match_over <= 1'b0;
             respawn_t  <= ~respawn_t;
-            start_count;
         end
     endtask
 
@@ -102,13 +95,22 @@ module game_fsm (
             S_LOST:  state <= S_MENU;
 
             S_MENU:  if (edit_rq)                                 state <= S_EDIT;
-                     else if (new_rq || (pause_rq && match_over)) new_match;
+                     else if (new_rq || (pause_rq && match_over)) begin
+                         reset_match;
+                         state <= S_COUNT;
+                         timer <= T_COUNT;
+                     end
                      else if (pause_rq) begin
                          if (out) respawn_t <= ~respawn_t;        // link dropped mid round-end: finish that round
-                         start_count;
+                         state <= S_COUNT;
+                         timer <= T_COUNT;
                      end
 
-            S_EDIT:  if (edit_rq) new_match;
+            S_EDIT:  if (edit_rq) begin
+                         reset_match;
+                         state <= S_COUNT;
+                         timer <= T_COUNT;
+                     end
 
             S_COUNT: if (pause_rq)          state <= S_MENU;
                      else if (timer == 0)   state <= S_PLAY;
@@ -129,7 +131,8 @@ module game_fsm (
                              match_over <= 1'b1;
                          end else begin
                              respawn_t <= ~respawn_t;
-                             start_count;
+                             state     <= S_COUNT;
+                             timer     <= T_COUNT;
                          end
                      end else if (tick) timer <= timer - 9'd1;
 
