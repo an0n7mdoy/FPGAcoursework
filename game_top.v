@@ -299,11 +299,25 @@ always @(posedge clk) begin
     end
 end
 
+//------------------------------------------------------------------
+// Marble FSM. Steps only on a 60 Hz tick in S_PLAY: in every other game state the
+// marble is frozen where it is, and on CONTINUE it carries on in the same state.
+//   READY   --BTNL while tilting-->              DASHING  (dash_cd = 180)
+//   DASHING --40 ticks (dash_cd down to 140)-->  COOLDOWN
+//   COOLDOWN --140 ticks (dash_cd down to 0)-->  READY
+//   any     --lava, or hit on the last life-->   DEAD     (stops moving)
+//   any     --respawn (new round / match)-->     READY
+// Invulnerability (inv_cd) is a separate timer: it can run in READY, DASHING or COOLDOWN.
+// dash_cd still counts down: it draws the dash bar and goes to the other board.
+//------------------------------------------------------------------
+localparam [1:0] M_READY = 2'd0, M_DASHING = 2'd1, M_COOLDOWN = 2'd2, M_DEAD = 2'd3;
+reg [1:0] mstate = M_READY;
+
 reg dash;
 reg dash_prev;
 reg [7:0] dash_cd; 
 
-wire dashing = (dash_cd > 8'd140);
+wire dashing = (mstate == M_DASHING);
 wire twodash = (twodash_cd > 8'd140);
 reg [5:0] inv_cd;
 assign blkflash = (inv_cd != 0) || (state == S_COUNT);   // invulnerable or getting ready
@@ -354,21 +368,36 @@ always @(posedge clk) begin
         pos_y <= 24'sd128000;                         // 500 px
         vel_x <= 24'sd0;
         vel_y <= 24'sd0;
+        mstate     <= M_READY;
         dash_prev  <= 1;
         dash_cd    <= 0;
         inv_cd     <= 0;
         blkhit     <= 0;
         blkdash_cd <= 0;
-    end else if (tick && play) begin
+    end else if (tick && play && mstate != M_DEAD) begin
 
-        dash = btn[2] && !dash_prev && (dash_cd == 0) && (act_xq || act_yq);    // BTNL, new press only
+        dash = (mstate == M_READY) && btn[2] && !dash_prev && (act_xq || act_yq);    // BTNL, new press only
         dash_prev <= btn[2];
-        if (dash)              dash_cd <= 8'd180;
-        else if (dash_cd != 0) dash_cd <= dash_cd - 1;
+        case (mstate)
+            M_READY:    if (dash) begin
+                            mstate  <= M_DASHING;
+                            dash_cd <= 8'd180;
+                        end
+            M_DASHING:  begin
+                            dash_cd <= dash_cd - 1;
+                            if (dash_cd == 8'd141) mstate <= M_COOLDOWN;
+                        end
+            M_COOLDOWN: begin
+                            dash_cd <= dash_cd - 1;
+                            if (dash_cd == 8'd1) mstate <= M_READY;
+                        end
+            default:    ;
+        endcase
 
         if (!dashing && twodash && hit_any && inv_cd == 0) begin
             lives  <= lives - 1;
             inv_cd <= 6'd60;                             // 1 s
+            if (lives == 2'd1) mstate <= M_DEAD;
         end else if (inv_cd != 0) inv_cd <= inv_cd - 1;
 
         // ---- X axis ----
@@ -390,10 +419,6 @@ always @(posedge clk) begin
             end
         end
 
-       
-
-       
-
         // ---- Y axis ----
         
         nvy =  on_ice ? vel_y : (act_yq ? (vel_y + acc_y) : fric(vel_y, fsh));
@@ -411,15 +436,16 @@ always @(posedge clk) begin
                 nvy = (nvy + (twovel_y <<< 3) - twovel_y) >>> 3;
             end 
         end
-
-               
         
         fvel_x <= fvx; fvel_y <= fvy;
         vel_x  <= nvx; vel_y  <= nvy;
         blkhit <= hit;
         blkdash_cd <= dash_cd;
-        if (in_lava) lives <= 0;                     // after the hit above, so lava always wins
-    end else if (move && play) begin
+        if (in_lava) begin                           // after the hit above, so lava always wins
+            lives  <= 0;
+            mstate <= M_DEAD;
+        end
+    end else if (move && play && mstate != M_DEAD) begin
         // each axis on its own: if its step would put the edge in a wall (or off the arena), bounce instead of moving
         if (wall_x || pos_x + vel_x < X_MIN || pos_x + vel_x > X_MAX) vel_x <= -(vel_x >>> 1);
         else                                                          pos_x <= pos_x + vel_x;

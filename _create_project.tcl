@@ -39,7 +39,6 @@ add_files -norecurse [list \
     [file join $root rmii_tx.v]      \
     [file join $root seg7_hex.v]     \
     [file join $root pause_menu.v]   \
-    [file join $root key_decoder.v]  \
     [file join $root map_scanner.v]  \
 	[file join $root eth_warning.v]  \
     [file join $root eth_crc32.vh]   \
@@ -52,6 +51,7 @@ set_property top top [get_filesets sources_1]
 
 # ---------------- testbenches ----------------
 add_files -fileset sim_1 -norecurse [file join $root tb_game_fsm.v]
+add_files -fileset sim_1 -norecurse [file join $root tb_marble_fsm.v]   ;# not sim_rom_stubs.v: Vivado has the real ROM IPs
 set_property include_dirs [list $root] [get_filesets sim_1]
 set_property top tb_game_fsm [get_filesets sim_1]
 

@@ -50,7 +50,7 @@ module game_fsm (
 );
     `include "game_states.vh"
 
-    localparam [8:0] T_COUNT = 9'd120,    // 2 s at 60 Hz
+    localparam [8:0] T_COUNT = 9'd60,    // 2 s at 60 Hz
                      T_ROUND = 9'd120,
                      T_VICT  = 9'd300;    // 5 s
     localparam [2:0] WIN     = 3'd5;
