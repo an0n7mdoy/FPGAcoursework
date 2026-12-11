@@ -57,6 +57,7 @@ set_property top tb_game_fsm [get_filesets sim_1]
 
 add_files -fileset constrs_1 -norecurse [file join $root constr.xdc]
 add_files -norecurse [file join $root warp.mem]
+add_files -norecurse [file join $root shadow.mem]
 
 # ---------------- Clocking Wizard (clk_wiz_0) ----------------
 # clk_out1 = 50 MHz (system), clk_out2 = 50 MHz @ 45 deg (Ethernet PHY),
