@@ -245,9 +245,9 @@ wire signed [27:0] DASH2 = $signed({15'd0, dash_v}) * $signed({15'd0, dash_v}); 
 // friction when there is no tilt: each frame v loses v / 2^FRIC_*, so a bigger
 // number = less friction (slides further). 6 = the original feel (keeps 63/64).
 //   4 -> keeps 15/16   5 -> 31/32   6 -> 63/64   7 -> 127/128   8 -> 255/256
-localparam [3:0] FRIC_SLOW = 4'd4,          // more grip at slow speed
+localparam [3:0] FRIC_SLOW = 4'd7,       
                  FRIC_NORM = 4'd5,
-                 FRIC_FAST = 4'd7;          // slides further at fast speed
+                 FRIC_FAST = 4'd4;
 wire [3:0] fsh = (speed == 2'd0) ? FRIC_SLOW :
                  (speed == 2'd2) ? FRIC_FAST : FRIC_NORM;
 
