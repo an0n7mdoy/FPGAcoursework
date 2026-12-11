@@ -339,6 +339,13 @@ wire signed [23:0] d2  = dx*dx + dy*dy;
 wire hit = (d2 <= R_SQ);
 wire hit_any = hit || twohit;
 
+// Touching: no step towards the other marble on an axis it sits along (within ~63 deg of it).
+// Its velocity can't be trusted for this: a marble pinned on a wall reports one it never moves at.
+wire [11:0] adx = dx[11] ? -dx : dx;
+wire [11:0] ady = dy[11] ? -dy : dy;
+wire push_x = hit && ((dx > 0 && vel_x > 0) || (dx < 0 && vel_x < 0)) && ({adx, 1'b0} >= ady);
+wire push_y = hit && ((dy > 0 && vel_y > 0) || (dy < 0 && vel_y < 0)) && ({ady, 1'b0} >= adx);
+
 localparam [1:0] T_SPIKE = 2'd1, T_LAVA = 2'd2, T_PUDDLE = 2'd3;   // must match tile_map.v
 
 // leading edge after this tick's step; 2 points per axis at ±16 px off centre
@@ -455,9 +462,9 @@ always @(posedge clk) begin
     end else if (move && play && mstate != M_DEAD) begin
         // each axis on its own: if its step would put the edge in a wall (or off the arena), bounce instead of moving
         if (wall_x || pos_x + vel_x < X_MIN || pos_x + vel_x > X_MAX) vel_x <= -(vel_x >>> 1);
-        else                                                          pos_x <= pos_x + vel_x;
+        else if (!push_x)                                             pos_x <= pos_x + vel_x;
         if (wall_y || pos_y + vel_y < Y_MIN || pos_y + vel_y > Y_MAX) vel_y <= -(vel_y >>> 1);
-        else                                                          pos_y <= pos_y + vel_y;
+        else if (!push_y)                                             pos_y <= pos_y + vel_y;
     end
 end
 

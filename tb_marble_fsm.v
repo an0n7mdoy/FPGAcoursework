@@ -152,6 +152,16 @@ module tb_marble_fsm;
         respawn;
         check(g.mstate == READY && g.lives == 3 && px == 11'd200, "respawn after DEAD: READY at the start");
 
+        // ---- pushing into a marble pinned on a wall: it reports moving away but never moves ----
+        tpx = px + 11'd50; tpy = py; tvx = 24'sd600;
+        ay = RIGHT; ticks(120);
+        check(px <= 11'd200, "pushing a pinned marble: no overlap");
+        tpx = px + 11'd2; tpy = py - 11'd50; tvx = 24'sd0;   // touching from above: can still roll past
+        x_was = px; ticks(30);
+        check(px > x_was, "touching from above: still rolls sideways");
+        ay = 8'sd0; tpx = 11'd1000; tpy = 11'd200;
+        respawn;
+
         // ---- death by hits: the other marble sits on mine, dashing ----
         tdcd = 8'd160;
         tpx = px; tpy = py; ticks(1);
